@@ -164,7 +164,7 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
         f"Allowed pillars: {brand.pillar_names}. compliance_risk: low | review | blocked "
         "(blocked if the subject is a stock tip, promised returns or anything in the blocked topics).\n"
         "Return a JSON list of {cluster_id, name (max 6 words), description (1 sentence), pillar, niche, "
-        "compliance_risk, questions (real audience questions, max 5)}.\n\n"
+        "compliance_risk, questions (real audience questions, max 3)}. Keep text short.\n\n"
         + "\n".join(f"cluster {c['cluster_id']} ({', '.join(c['platforms'])}; flags: {c['flags']}): "
                     + " | ".join(c["titles"]) for c in clusters)
     )
