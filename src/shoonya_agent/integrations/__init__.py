@@ -8,6 +8,7 @@ skipped, so sample data never mixes with real data.
 from __future__ import annotations
 
 import logging
+import os
 
 from ..brand import Brand
 from ..settings import Settings
@@ -100,4 +101,7 @@ def notifier(s: Settings) -> ApprovalNotifier:
 def storage(s: Settings):
     if s.s3_bucket:
         return S3Storage(s.s3_bucket, s.aws_region)
-    return LocalStorage(s.media_dir, s.public_base_url)
+    base = s.public_base_url
+    if base == "http://localhost:8000" and os.environ.get("RENDER_EXTERNAL_URL"):
+        base = os.environ["RENDER_EXTERNAL_URL"]   # Render sets this to the service's public https URL
+    return LocalStorage(s.media_dir, base)
