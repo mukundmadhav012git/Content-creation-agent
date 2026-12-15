@@ -1,0 +1,35 @@
+name: deploy
+# Builds the image, pushes it to ECR and rolls the ECS service. Scheduled agent tasks pick up the new image
+# automatically (they use the latest task definition and the :latest tag).
+# Repository variables needed: AWS_REGION, AWS_DEPLOY_ROLE_ARN (OIDC role), ECR_REPOSITORY, ECS_CLUSTER, ECS_SERVICE
+# Manual for now; add "push: branches: [main]" once the AWS variables exist.
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        env:
+          REPO: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}
+        run: |
+          docker build -t "$REPO:${GITHUB_SHA::12}" -t "$REPO:latest" .
+          docker push "$REPO:${GITHUB_SHA::12}"
+          docker push "$REPO:latest"
+      - name: Roll the API service
+        run: |
+          aws ecs update-service --cluster "${{ vars.ECS_CLUSTER }}" --service "${{ vars.ECS_SERVICE }}" --force-new-deployment
+          aws ecs wait services-stable --cluster "${{ vars.ECS_CLUSTER }}" --services "${{ vars.ECS_SERVICE }}"
