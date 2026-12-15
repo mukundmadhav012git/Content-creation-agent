@@ -1,0 +1,305 @@
+"""The orchestration layer: wires every agent group together.
+
+Three scheduled cycles + one content graph per topic:
+
+  research_cycle()   Researcher + Competitor groups -> ranked topics           (every 2h)
+  plan_and_start()   Orchestrator picks today's topics -> starts content jobs   (daily)
+  content graph      Script -> Compliance -> Video -> Edit -> [human approval] -> Schedule
+                     (LangGraph; pauses at approval and resumes when a reviewer decides)
+  publish_due()      Auto Uploader publishes scheduled posts                    (every 15 min)
+  analytics_cycle()  Analytics Loop -> hook scores + ranking weights            (hourly)
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Literal, TypedDict
+
+from langgraph.graph import END, START, StateGraph
+from langgraph.types import Command, interrupt
+from sqlalchemy import select
+
+from . import integrations
+from .agents import analytics, approval, competitor, orchestrator, research, script, video
+from .brand import Brand, get_brand
+from .db import init_db, session_scope, track_run
+from .llm import LLM
+from .models import Approval, ContentJob, Hook, Topic
+from .settings import Settings, get_settings
+
+log = logging.getLogger(__name__)
+
+MAX_COMPLIANCE_RETRIES = 2
+
+
+class JobState(TypedDict, total=False):
+    job_id: str
+    topic_id: int
+    instruction: str | None
+    route: str
+    compliance_retries: int
+    revisions: int
+
+
+def _checkpointer(settings: Settings):
+    if settings.checkpoint_database_url:
+        from langgraph.checkpoint.postgres import PostgresSaver
+        from psycopg.rows import dict_row
+        from psycopg_pool import ConnectionPool
+
+        pool = ConnectionPool(settings.checkpoint_database_url, max_size=10, open=True,
+                              kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row})
+        saver = PostgresSaver(pool)
+        saver.setup()
+        return saver, pool
+    if settings.env != "local":
+        raise RuntimeError("CHECKPOINT_DATABASE_URL is required outside local: paused jobs must survive restarts")
+    from langgraph.checkpoint.memory import InMemorySaver
+
+    return InMemorySaver(), None
+
+
+class Pipeline:
+    def __init__(self, settings: Settings | None = None, brand: Brand | None = None):
+        self.settings = settings or get_settings()
+        self.brand = brand or get_brand()
+        init_db()
+        self.llm = LLM(self.settings)
+        self.research_sources = integrations.research_sources(self.settings, self.brand)
+        self.competitor_sources = integrations.competitor_sources(self.settings)
+        self.publishers = integrations.publishers(self.settings, self.brand)
+        self.avatar = integrations.avatar_vendor(self.settings, self.brand)
+        self.notifier = integrations.notifier(self.settings)
+        self.storage = integrations.storage(self.settings)
+        self.media_dir = self.settings.media_dir
+        saver, self._pool = _checkpointer(self.settings)
+        self.graph = self._build_graph().compile(checkpointer=saver)
+        if self._pool is None:
+            self._recover_after_restart()
+
+    def _recover_after_restart(self) -> None:
+        """Without durable checkpoints (local / free hosting), jobs that were mid-render when the process
+        stopped cannot continue. Mark them failed so they don't block the daily budget."""
+        with session_scope() as s:
+            for job in s.scalars(select(ContentJob).where(
+                    ContentJob.status.in_(["created", "scripting", "video", "editing", "revising"]))).all():
+                job.status = "failed"
+                self._log(job, "process_restarted")
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.close()
+
+    # ------------------------------------------------------------------ helpers
+    def _tokens(self, record: dict, before: int) -> None:
+        record["llm_tokens"] = self.llm.tokens_used - before
+
+    @staticmethod
+    def _log(job: ContentJob, event: str, **data) -> None:
+        job.history = [*(job.history or []), {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "event": event, **data}]
+
+    # ------------------------------------------------------------------ scheduled cycles
+    def research_cycle(self) -> dict:
+        out = {}
+        steps = [
+            ("researcher.collect", lambda s: research.collect(s, self.research_sources, self.brand)),
+            ("competitor.track", lambda s: competitor.track(s, self.competitor_sources, self.brand)),
+            ("competitor.virality", lambda s: competitor.score_virality(s)),
+            ("competitor.format_decoder", lambda s: competitor.decode_formats(s, self.llm, self.brand)),
+            ("researcher.trend_analyst", lambda s: research.analyze_trends(s, self.llm, self.brand)),
+            ("researcher.topic_ranker", lambda s: research.rank_topics(s, self.llm, self.brand)),
+        ]
+        for name, fn in steps:
+            before = self.llm.tokens_used
+            with track_run(name) as rec, session_scope() as s:
+                res = fn(s)
+                rec["items_out"] = res if isinstance(res, int) else len(res)
+                self._tokens(rec, before)
+            out[name] = res
+        return out
+
+    def plan_and_start(self, limit: int | None = None) -> list[str]:
+        with track_run("orchestrator.plan") as rec, session_scope() as s:
+            topic_ids = orchestrator.plan_day(s, self.brand, limit)
+            rec["items_out"] = len(topic_ids)
+        return [self.start_job(t) for t in topic_ids]
+
+    def publish_due(self, now: datetime | None = None) -> dict:
+        with track_run("approval.auto_uploader") as rec, session_scope() as s:
+            res = approval.publish_due(s, self.publishers, self.storage, now)
+            rec["items_out"] = res["published"]
+        return res
+
+    def analytics_cycle(self, now: datetime | None = None) -> dict:
+        with track_run("approval.analytics_loop") as rec, session_scope() as s:
+            collected = analytics.collect(s, self.publishers, now)
+            s.flush()
+            summary = analytics.learn(s)
+            rec["items_out"] = collected
+        return {"collected": collected, **summary}
+
+    # ------------------------------------------------------------------ content jobs
+    def _config(self, job_id: str) -> dict:
+        return {"configurable": {"thread_id": job_id}}
+
+    def start_job(self, topic_id: int) -> str:
+        with session_scope() as s:
+            job = ContentJob(topic_id=topic_id, status="created")
+            s.add(job)
+            s.flush()
+            job_id = job.id
+        self.graph.invoke({"job_id": job_id, "topic_id": topic_id, "instruction": None,
+                           "compliance_retries": 0, "revisions": 0}, self._config(job_id))
+        return job_id
+
+    def decide(self, job_id: str, decision: Literal["approve", "reject"], category: str | None = None,
+               feedback: str | None = None, reviewer: str | None = None) -> str:
+        cfg = self._config(job_id)
+        snapshot = self.graph.get_state(cfg)
+        if not snapshot.next:
+            # No checkpoint (process restarted without durable checkpoints): rebuild the paused state
+            # from the database, since everything before approval is already stored on the job.
+            with session_scope() as s:
+                job = s.get(ContentJob, job_id)
+                if job is None or job.status != "awaiting_approval":
+                    raise ValueError(f"job {job_id} is not waiting for approval")
+                values = {"job_id": job.id, "topic_id": job.topic_id, "instruction": None,
+                          "compliance_retries": 0, "revisions": job.revisions}
+            self.graph.update_state(cfg, values, as_node="editing")
+            self.graph.invoke(None, cfg)              # runs up to the approval interrupt again
+            snapshot = self.graph.get_state(cfg)
+        if not snapshot.next or "approval" not in snapshot.next:
+            raise ValueError(f"job {job_id} is not waiting for approval")
+        self.graph.invoke(Command(resume={"decision": decision, "category": category,
+                                          "feedback": feedback, "reviewer": reviewer}), self._config(job_id))
+        with session_scope() as s:
+            return s.get(ContentJob, job_id).status
+
+    # ------------------------------------------------------------------ graph nodes
+    def _build_graph(self) -> StateGraph:
+        g = StateGraph(JobState)
+        g.add_node("scripting", self._n_scripting)
+        g.add_node("compliance", self._n_compliance)
+        g.add_node("video", self._n_video)
+        g.add_node("editing", self._n_editing)
+        g.add_node("approval", self._n_approval)
+        g.add_node("schedule", self._n_schedule)
+        g.add_node("stop", self._n_stop)
+        g.add_edge(START, "scripting")
+        g.add_edge("scripting", "compliance")
+        g.add_conditional_edges("compliance", lambda st: st["route"], {"video": "video", "script": "scripting", "stop": "stop"})
+        g.add_edge("video", "editing")
+        g.add_edge("editing", "approval")
+        g.add_conditional_edges("approval", lambda st: st["route"],
+                                {"publish": "schedule", "script": "scripting", "video": "video", "stop": "stop"})
+        g.add_edge("schedule", END)
+        g.add_edge("stop", END)
+        return g
+
+    def _n_scripting(self, st: JobState) -> dict:
+        before = self.llm.tokens_used
+        with track_run("script.writer", job_id=st["job_id"]) as rec, session_scope() as s:
+            job, topic = s.get(ContentJob, st["job_id"]), s.get(Topic, st["topic_id"])
+            job.status = "scripting"
+            topic.status = "scripted"
+            library = s.scalars(select(Hook).order_by(Hook.score.desc()).limit(20)).all()
+            hooks = script.score_hooks(self.llm, self.brand, script.generate_hooks(self.llm, self.brand, topic, library), library)
+            best = hooks[0]
+            hook_row = Hook(text=best["text"], origin="generated", pattern=best.get("pattern"),
+                            pillar=topic.pillar, score=best["score"], times_used=1)
+            s.add(hook_row)
+            s.flush()
+            draft = script.write_script(self.llm, self.brand, topic, best, script.style_examples(s, self.brand),
+                                        st.get("instruction"), job.script or None)
+            job.script, job.hook_id = draft, hook_row.id
+            self._log(job, "script_written", hook=best["text"], instruction=st.get("instruction"))
+            rec["items_out"] = 1
+            self._tokens(rec, before)
+        return {"instruction": None}
+
+    def _n_compliance(self, st: JobState) -> dict:
+        before = self.llm.tokens_used
+        with track_run("script.compliance_checker", job_id=st["job_id"]) as rec, session_scope() as s:
+            job = s.get(ContentJob, st["job_id"])
+            draft = dict(job.script)
+            result = script.compliance_check(self.llm, self.brand, draft)
+            job.script, job.compliance = draft, result     # caption may have been auto-fixed
+            self._log(job, "compliance", passed=result["passed"], issues=result["issues"])
+            self._tokens(rec, before)
+        retries = st.get("compliance_retries", 0) + 1
+        fixes = [i["issue"] for i in result["issues"] if i["severity"] == "fix"]
+        if result["passed"] and fixes and retries == 1:
+            # one automatic polish pass, so reviewers see a cleaner draft
+            return {"route": "script", "compliance_retries": retries,
+                    "instruction": "Apply these compliance suggestions: " + "; ".join(fixes)}
+        if result["passed"]:
+            return {"route": "video"}
+        if retries > MAX_COMPLIANCE_RETRIES:
+            return {"route": "stop", "compliance_retries": retries}
+        issues = "; ".join(i["issue"] for i in result["issues"] if i["severity"] == "block")
+        return {"route": "script", "compliance_retries": retries,
+                "instruction": f"Remove these compliance problems: {issues}"}
+
+    def _n_video(self, st: JobState) -> dict:
+        with track_run("video.generator", job_id=st["job_id"]), session_scope() as s:
+            job = s.get(ContentJob, st["job_id"])
+            job.status = "video"
+            res = video.generate(job.id, job.script, self.brand, self.avatar, self.media_dir)
+            job.raw_video_path = res["raw_video"]
+            self._log(job, "video_generated", vendor=res["vendor"], duration=res["duration"], broll=res["broll"])
+        return {}
+
+    def _n_editing(self, st: JobState) -> dict:
+        with track_run("video.editor", job_id=st["job_id"]), session_scope() as s:
+            job = s.get(ContentJob, st["job_id"])
+            job.status = "editing"
+            res = video.edit(job.id, job.raw_video_path, job.script, self.brand, self.media_dir)
+            job.final_video_path, job.thumbnail_path = res["final_video"], res["thumbnail"]
+            sc = job.script
+            job.caption = (f"{sc.get('caption', '').rstrip()}\n\n{' '.join(sc.get('hashtags', []))}\n"
+                           f"{self.brand.compliance.get('ai_label', 'AI-generated')} video.")
+            notes = [i["issue"] for i in (job.compliance or {}).get("issues", [])] + (job.compliance or {}).get("fixed", [])
+            urls = approval.request_approval(self.notifier, self.storage, job, notes)
+            job.status = "awaiting_approval"
+            self._log(job, "sent_for_approval", **urls)
+        return {}
+
+    def _n_approval(self, st: JobState) -> dict:
+        decision = interrupt({"job_id": st["job_id"], "waiting_for": "human approval"})
+        before = self.llm.tokens_used
+        with session_scope() as s:
+            job = s.get(ContentJob, st["job_id"])
+            s.add(Approval(job_id=job.id, decision=decision["decision"], category=decision.get("category"),
+                           feedback=decision.get("feedback"), reviewer=decision.get("reviewer")))
+            self._log(job, "decision", **decision)
+            if decision["decision"] == "approve":
+                job.status = "approved"
+                return {"route": "publish"}
+            revisions = st.get("revisions", 0) + 1
+            job.revisions = revisions
+            plan = approval.plan_revision(self.llm, self.brand, decision, revisions - 1)
+            job.status = "revising" if plan["route"] != "stop" else "rejected"
+        with track_run("approval.feedback_fixer", job_id=st["job_id"]) as rec:
+            self._tokens(rec, before)
+        return {"route": plan["route"], "instruction": plan["instruction"], "revisions": revisions,
+                "compliance_retries": 0}
+
+    def _n_schedule(self, st: JobState) -> dict:
+        with track_run("approval.scheduler", job_id=st["job_id"]) as rec, session_scope() as s:
+            job = s.get(ContentJob, st["job_id"])
+            rows = approval.create_schedule(s, self.brand, job, list(self.publishers))
+            job.status = "scheduled" if rows else "approved"
+            self._log(job, "scheduled", slots={r.platform: r.scheduled_for.isoformat() for r in rows})
+            rec["items_out"] = len(rows)
+        return {}
+
+    def _n_stop(self, st: JobState) -> dict:
+        with session_scope() as s:
+            job, topic = s.get(ContentJob, st["job_id"]), s.get(Topic, st["topic_id"])
+            if job.status not in ("rejected",):
+                job.status = "compliance_failed" if st.get("compliance_retries", 0) > MAX_COMPLIANCE_RETRIES else "rejected"
+            topic.status, topic.rejection_reason = "rejected", f"content job ended: {job.status}"
+            self._log(job, "stopped", status=job.status)
+        self.notifier.notify(f"Content job {st['job_id']} stopped ({job.status}).")
+        return {}

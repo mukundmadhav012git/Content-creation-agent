@@ -1,0 +1,82 @@
+"""Database engine, sessions and the agent run log."""
+
+from __future__ import annotations
+
+import logging
+from contextlib import contextmanager
+from functools import lru_cache
+from pathlib import Path
+from typing import Iterator
+
+from sqlalchemy import create_engine, select
+from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session, sessionmaker
+
+from .models import AgentRun, Base, ScoringWeights, utcnow
+from .settings import get_settings
+
+log = logging.getLogger(__name__)
+
+
+@lru_cache
+def get_engine() -> Engine:
+    url = get_settings().database_url
+    if url.startswith("sqlite:///"):
+        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+        return create_engine(url, connect_args={"check_same_thread": False})
+    return create_engine(url, pool_pre_ping=True)
+
+
+@lru_cache
+def _session_factory() -> sessionmaker:
+    return sessionmaker(bind=get_engine(), expire_on_commit=False)
+
+
+def init_db() -> None:
+    Base.metadata.create_all(get_engine())
+    with session_scope() as s:
+        if s.scalar(select(ScoringWeights).limit(1)) is None:
+            from .brand import get_brand
+
+            sc = get_brand().scoring
+            s.add(ScoringWeights(version=1, weights=sc["default_weights"],
+                                 risk_penalty=sc.get("risk_penalty", 0.5), is_active=True, created_by="brand_config"))
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    session = _session_factory()()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
+
+
+@contextmanager
+def track_run(agent: str, **details):
+    """Record every agent run (status, output count, tokens, errors) in agent_runs."""
+    with session_scope() as s:
+        run = AgentRun(agent=agent, details=details)
+        s.add(run)
+        s.flush()
+        run_id = run.id
+    record = {"items_out": 0, "llm_tokens": 0}
+    try:
+        yield record
+        status, error = "success", None
+    except Exception as exc:  # noqa: BLE001
+        status, error = "failed", f"{type(exc).__name__}: {exc}"
+        log.exception("agent %s failed", agent)
+        raise
+    finally:
+        with session_scope() as s:
+            run = s.get(AgentRun, run_id)
+            run.finished_at = utcnow()
+            run.status = status
+            run.error = error
+            run.items_out = record["items_out"]
+            run.llm_tokens = record["llm_tokens"]

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shoonya content agents</title>
+<style>
+  :root { --navy:#1F3A5F; --amber:#F2A623; --bg:#F5F7FA; --line:#DDE3EA; --muted:#5A6B7F; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:#1b2430; }
+  header { background:var(--navy); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header h1 { font-size:18px; margin:0; font-weight:600; }
+  header .mode { background:var(--amber); color:#1b2430; border-radius:12px; padding:2px 10px; font-size:12px; font-weight:600; }
+  header .spacer { flex:1; }
+  button { font:inherit; border:1px solid var(--line); background:#fff; border-radius:6px; padding:6px 12px; cursor:pointer; }
+  button.primary { background:var(--navy); color:#fff; border-color:var(--navy); }
+  button.warn { border-color:#c0392b; color:#c0392b; }
+  button:disabled { opacity:.5; cursor:wait; }
+  main { max-width:1200px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:20px; grid-template-columns: 1fr 1fr; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  section.wide { grid-column: 1 / -1; }
+  h2 { font-size:15px; margin:0 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#EEF2F6; }
+  .pill.awaiting_approval { background:#FFF2D6; } .pill.published, .pill.scheduled { background:#E3F4EA; }
+  .pill.rejected, .pill.compliance_failed, .pill.failed { background:#FBE3E1; }
+  .job { display:grid; grid-template-columns: 280px 1fr; gap:16px; }
+  video { width:100%; border-radius:8px; background:#000; }
+  textarea { width:100%; min-height:60px; font:inherit; padding:6px; border:1px solid var(--line); border-radius:6px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  #msg { position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#1b2430; color:#fff; padding:8px 14px; border-radius:6px; display:none; }
+  @media (max-width: 860px) { main { grid-template-columns:1fr; } .job { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Shoonya content agents</h1><span class="mode" id="mode">…</span>
+  <span class="spacer"></span>
+  <button id="b-research" onclick="cycle('research', this)">Run research</button>
+  <button id="b-plan" onclick="cycle('plan?limit=1', this)">Plan 1 job</button>
+  <button onclick="cycle('publish-due', this)">Publish due</button>
+  <button onclick="cycle('analytics', this)">Analytics</button>
+  <button onclick="setKey()">API key</button>
+</header>
+<main>
+  <section class="wide" id="review"><h2>Waiting for approval</h2><div id="pending" class="muted">Loading…</div></section>
+  <section><h2>Ranked topics</h2><div id="topics" class="muted">Loading…</div></section>
+  <section><h2>Content jobs</h2><div id="jobs" class="muted">Loading…</div></section>
+  <section class="wide"><h2>Agent runs</h2><div id="runs" class="muted">Loading…</div></section>
+</main>
+<div id="msg"></div>
+<script>
+let KEY = "";
+try { KEY = localStorage.getItem("shoonya_api_key") || ""; } catch (e) {}
+function setKey() {
+  const k = prompt("X-API-Key for this deployment", KEY);
+  if (k === null) return;
+  KEY = k.trim();
+  try { localStorage.setItem("shoonya_api_key", KEY); } catch (e) {}
+  load();
+}
+function toast(t) { const m = document.getElementById("msg"); m.textContent = t; m.style.display = "block"; setTimeout(() => m.style.display = "none", 3500); }
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "content-type": "application/json", "X-API-Key": KEY, ...(opts.headers || {}) } });
+  if (r.status === 401 || r.status === 503) { toast("API key needed: click 'API key'"); throw new Error("auth"); }
+  if (!r.ok) { const t = await r.text(); toast(t.slice(0, 200)); throw new Error(t); }
+  return r.json();
+}
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function cycle(name, btn) {
+  btn.disabled = true;
+  try { await api("/cycles/" + name, { method: "POST" }); toast(name.split("?")[0] + " done"); await load(); }
+  finally { btn.disabled = false; }
+}
+async function decide(id, decision, category) {
+  const fb = document.getElementById("fb-" + id)?.value || null;
+  await api(`/content-jobs/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, category, feedback: fb, reviewer: "dashboard" }) });
+  toast(decision === "approve" ? "Approved and scheduled" : "Sent back to the agents");
+  load();
+}
+function mediaUrl(path) { return path ? "/media/" + path.split(/media[\\/]/).pop() : ""; }
+async function load() {
+  try {
+    const h = await (await fetch("/health")).json();
+    document.getElementById("mode").textContent = h.llm === "live" ? "live LLM" : "mock mode";
+  } catch (e) {}
+  try {
+    const [topics, jobs, runs] = await Promise.all([api("/topics?limit=12"), api("/content-jobs?limit=20"), api("/agent-runs?limit=15")]);
+    document.getElementById("topics").innerHTML = topics.length ? `<table><tr><th>Score</th><th>Pillar</th><th>Topic</th></tr>${
+      topics.map(t => `<tr><td>${t.score.toFixed(3)}</td><td>${esc(t.pillar)}</td><td>${esc(t.title)}</td></tr>`).join("")}</table>` : "No topics yet. Click 'Run research'.";
+    document.getElementById("jobs").innerHTML = jobs.length ? `<table><tr><th>Status</th><th>Title</th><th>Rev.</th></tr>${
+      jobs.map(j => `<tr><td><span class="pill ${j.status}">${esc(j.status)}</span></td><td>${esc(j.title)}</td><td>${j.revisions}</td></tr>`).join("")}</table>` : "No jobs yet. Click 'Plan 1 job'.";
+    document.getElementById("runs").innerHTML = `<table><tr><th>Agent</th><th>Status</th><th>Items</th><th>Tokens</th><th>Finished</th></tr>${
+      runs.map(r => `<tr><td>${esc(r.agent)}</td><td>${esc(r.status)}${r.error ? " · " + esc(r.error) : ""}</td><td>${r.items_out}</td><td>${r.llm_tokens}</td><td class="muted">${esc((r.finished || "").slice(0, 19))}</td></tr>`).join("")}</table>`;
+    const pending = jobs.filter(j => j.status === "awaiting_approval");
+    const details = await Promise.all(pending.map(j => api("/content-jobs/" + j.id)));
+    document.getElementById("pending").innerHTML = details.length ? details.map(d => `
+      <div class="job" style="margin-bottom:18px">
+        <video controls preload="metadata" src="${mediaUrl(d.final_video)}"></video>
+        <div>
+          <strong>${esc(d.script.title)}</strong>
+          <p><b>Hook:</b> ${esc(d.script.hook)}</p>
+          <p class="muted">${(d.script.sections || []).map(s => `[${esc(s.label)}] ${esc(s.voiceover)}`).join("<br>")}</p>
+          <p><b>Caption:</b><br><span class="muted">${esc(d.caption).replace(/\n/g, "<br>")}</span></p>
+          <p class="muted"><b>Compliance:</b> ${d.compliance.passed ? "passed" : "issues"} ${esc((d.compliance.fixed || []).join(", "))}</p>
+          <textarea id="fb-${d.id}" placeholder="Feedback for the agents (optional)"></textarea>
+          <div class="actions">
+            <button class="primary" onclick="decide('${d.id}','approve')">Approve</button>
+            <button onclick="decide('${d.id}','reject','script')">Fix script</button>
+            <button onclick="decide('${d.id}','reject','video')">Fix video</button>
+            <button class="warn" onclick="decide('${d.id}','reject','compliance')">Compliance issue</button>
+          </div>
+        </div>
+      </div>`).join("") : "Nothing waiting. Run research, then plan a job.";
+  } catch (e) { if (e.message !== "auth") console.error(e); }
+}
+load();
+</script>
+</body>
+</html>
