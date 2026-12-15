@@ -90,7 +90,8 @@ def score_hooks(llm: LLM, brand: Brand, hooks: list[dict], library: list[Hook]) 
 
 # ------------------------------------------------------------------ Script Writer
 def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: list[str],
-                 instruction: str | None = None, previous: dict | None = None) -> dict:
+                 instruction: str | None = None, previous: dict | None = None,
+                 winning_formats: list[dict] | None = None) -> dict:
     subj = _subject(topic)
     disclaimer = brand.compliance.get("short_disclaimer", "")
     cta = brand.cta[0] if brand.cta else "Follow for more"
@@ -114,6 +115,10 @@ def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: lis
             "caption": f"{topic.title}\n\n{subj} explained in under a minute.\n\n{cta}\n\n{disclaimer}",
             "hashtags": ["#stockmarket", "#investing", "#learnwithshoonya"],
             "cta": cta, "claims": [], "duration_sec": 40,
+            "format_used": (winning_formats or [{"format": topic.suggested_format or "explainer"}])[0]["format"],
+            "why_viral": [f"Answers a question people are asking right now: {q}",
+                          "Opens with a mistake-style hook, the pattern winning on competitor channels",
+                          "Under 45 seconds with one clear takeaway, which suits short-form retention"],
         }
 
     prompt = (
@@ -121,12 +126,15 @@ def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: lis
         f"Format: {topic.suggested_format}\nOpening hook to use: {hook['text']}\n"
         f"Research pack: {topic.evidence}\nExamples of our voice:\n- " + "\n- ".join(examples[:5]) + "\n"
         f"Approved call to action options: {brand.cta}\n"
+        f"Formats currently going viral on competitor channels (use the best fit, never copy their claims): "
+        f"{winning_formats or []}\n"
         f"The caption must end with this disclaimer: {disclaimer}\n"
         + (f"Revision instruction from the reviewer: {instruction}\nPrevious draft: {previous}\n" if instruction else "")
         + "Use only facts present in the research pack or approved claims. Never write placeholders such as "
           "[X] or [SECTOR]; if a figure is not in the research pack, explain the concept without it.\n"
         + "Return JSON {title, hook, sections: [{label: hook|point|cta, voiceover, on_screen (max 6 words)}], "
-          "caption, hashtags (max 5), cta, claims (every factual claim made, as short strings), duration_sec}."
+          "caption, hashtags (max 5), cta, claims (every factual claim made, as short strings), duration_sec, "
+          "format_used, why_viral (3 short reasons this can go viral, tied to the research and competitor data)}."
     )
     out = llm.json(agent="script_writer", system=brand.system_context(), prompt=prompt, mock=mock)
     if not isinstance(out, dict):
@@ -143,6 +151,8 @@ def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: lis
     out["hashtags"] = [h for h in (out.get("hashtags") or []) if isinstance(h, str)][:5]
     out["cta"] = out.get("cta") or cta
     out["claims"] = [c for c in (out.get("claims") or []) if isinstance(c, str)]
+    out["why_viral"] = [str(w) for w in (out.get("why_viral") or []) if w][:4]
+    out["format_used"] = str(out.get("format_used") or topic.suggested_format or "explainer")
     return out
 
 

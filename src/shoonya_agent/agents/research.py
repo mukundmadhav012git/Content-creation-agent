@@ -156,7 +156,9 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
                         "description": c["titles"][0], "pillar": _mock_pillar(" ".join(c["titles"]), brand),
                         "niche": tx.top_terms(c["titles"], 1)[0] if tx.top_terms(c["titles"], 1) else "general",
                         "compliance_risk": "blocked" if c["flags"] else "low",
-                        "questions": c["questions"]})
+                        "questions": c["questions"],
+                        "region": "Hindi belt" if any(w in " ".join(c["titles"]).lower()
+                                                      for w in ("kya", "kaise", "kyun", "hai")) else "Pan-India"})
         return out
 
     prompt = (
@@ -164,7 +166,9 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
         f"Allowed pillars: {brand.pillar_names}. compliance_risk: low | review | blocked "
         "(blocked if the subject is a stock tip, promised returns or anything in the blocked topics).\n"
         "Return a JSON list of {cluster_id, name (max 6 words), description (1 sentence), pillar, niche, "
-        "compliance_risk, questions (real audience questions, max 3)}. Keep text short.\n\n"
+        "compliance_risk, questions (real audience questions, max 3), region (where in India this is most likely "
+        "discussed, judged only from language and content: Pan-India, Hindi belt, Metros, South India, West India)}. "
+        "Keep text short.\n\n"
         + "\n".join(f"cluster {c['cluster_id']} ({', '.join(c['platforms'])}; flags: {c['flags']}): "
                     + " | ".join(c["titles"]) for c in clusters)
     )
@@ -189,6 +193,7 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
         trend.item_ids = c["ids"]
         trend.platforms = c["platforms"]
         trend.questions = lab.get("questions") or c["questions"]
+        trend.region = str(lab.get("region") or "Pan-India")[:64]
         trend.velocity = c["velocity"]
         trend.engagement = c["engagement"]
         trend.status = "rising" if rel >= 0.5 else "emerging" if rel >= 0.15 else "fading"
