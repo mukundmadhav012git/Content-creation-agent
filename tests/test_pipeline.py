@@ -131,3 +131,29 @@ def test_approval_survives_restart_without_durable_checkpoints(pipeline):
     [job_id] = pipeline.plan_and_start(limit=1)
     fresh = Pipeline()                                    # new process: in-memory checkpoints are gone
     assert fresh.decide(job_id, "approve", reviewer="qa") == "scheduled"
+
+
+def test_agent_views_and_script_preview_reused_by_video(pipeline, monkeypatch):
+    from shoonya_agent.agents import script as script_agent
+    from shoonya_agent.api import create_app
+
+    client = TestClient(create_app(pipeline))
+    client.post("/cycles/research")
+    research = client.get("/research").json()
+    top = research["topics"][0]
+    assert top["region"] and set(top["breakdown"]) >= {"velocity", "competitor_proof"}
+    assert research["blocked"]
+    comp = client.get("/competitors").json()
+    assert comp["posts"][0]["x_median"] >= comp["posts"][-1]["x_median"] and comp["winning_formats"]
+
+    draft = client.post(f"/topics/{top['id']}/script").json()
+    assert draft["hook_options"] and draft["why_viral"] and draft["compliance"]["passed"]
+    assert client.get(f"/topics/{top['id']}/script").json()["title"] == draft["title"]
+
+    calls = []
+    real = script_agent.write_script
+    monkeypatch.setattr(script_agent, "write_script", lambda *a, **k: calls.append(1) or real(*a, **k))
+    job_id = client.post("/content-jobs", json={"topic_id": top["id"]}).json()["job_id"]
+    detail = client.get(f"/content-jobs/{job_id}").json()
+    assert detail["status"] == "awaiting_approval" and detail["script"]["hook"] == draft["hook"]
+    assert calls == []                                    # video reused the preview: no second script
