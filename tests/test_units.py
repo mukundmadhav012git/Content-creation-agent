@@ -106,3 +106,22 @@ def test_placeholders_are_blocked(brand):
     res = script.compliance_check(LLM(), brand, _script(
         sections=[{"label": "point", "voiceover": "Nifty fell [X]% as [SECTOR_1] weakened", "on_screen": "x"}]))
     assert not res["passed"] and "unfilled placeholders" in res["issues"][0]["issue"]
+
+
+def test_messy_llm_output_does_not_crash_ranking(pipeline, monkeypatch):
+    from shoonya_agent.llm import LLM
+
+    real = LLM.json
+
+    def messy(self, *, agent, system, prompt, mock, max_tokens=None):
+        out = mock()
+        if agent == "topic_ranker":
+            out[0]["audience_fit"] = None
+            out.append("garbage")
+        if agent == "hook_scorer":
+            out[0]["score"] = "high"
+        return out
+
+    monkeypatch.setattr(LLM, "json", messy)
+    pipeline.research_cycle()
+    assert pipeline.plan_and_start(limit=1)
