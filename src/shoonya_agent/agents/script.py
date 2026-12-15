@@ -1,0 +1,185 @@
+"""Group 3: Script Writer & Hooks agents.
+
+Style Learner   -> style_examples()   (brand voice examples + Shoonya's own best performers)
+Hook Generator  -> generate_hooks()   (LLM, seeded with the hook library)
+Hook Scorer     -> score_hooks()      (heuristics + library priors + LLM)
+Script Writer   -> write_script()     (LLM)
+Fact Checker    -> compliance_check() (rules first, then an independent LLM review)
+"""
+
+from __future__ import annotations
+
+import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from ..brand import Brand
+from ..llm import LLM
+from ..models import ContentJob, ContentPerformance, Hook, PublishedContent, Topic
+
+
+# ------------------------------------------------------------------ Style Learner
+def style_examples(s: Session, brand: Brand, n: int = 3) -> list[str]:
+    examples = list(brand.voice.get("examples", []))
+    rows = s.execute(
+        select(ContentJob.script, ContentPerformance.metrics)
+        .join(PublishedContent, PublishedContent.job_id == ContentJob.id)
+        .join(ContentPerformance, ContentPerformance.content_id == PublishedContent.id)
+    ).all()
+    best = sorted(rows, key=lambda r: (r[1] or {}).get("views", 0), reverse=True)[:n]
+    examples += [" ".join(sec["voiceover"] for sec in r[0].get("sections", [])) for r in best if r[0]]
+    return examples
+
+
+# ------------------------------------------------------------------ Hooks
+_HOOK_TEMPLATES = [
+    ("question", "Do you really know what {s} means?"),
+    ("mistake", "Most beginners get {s} wrong. Here is the fix."),
+    ("number", "{S} in 30 seconds, no jargon."),
+    ("myth", "Myth: {s} is only for experts."),
+    ("curiosity", "Nobody explains {s} this simply."),
+]
+
+
+def _subject(topic: Topic) -> str:
+    return topic.title.split(":")[0].strip()
+
+
+def generate_hooks(llm: LLM, brand: Brand, topic: Topic, library: list[Hook], n: int = 5) -> list[dict]:
+    subj = _subject(topic)
+
+    def mock():
+        return [{"text": t.format(s=subj.lower(), S=subj), "pattern": p} for p, t in _HOOK_TEMPLATES][:n]
+
+    lib = "\n".join(f"- [{h.pattern}] {h.text} (score {h.score:.2f})" for h in library[:15])
+    prompt = (f"Write {n} opening hooks (max 12 words each) for a short video.\nTopic: {topic.title}\n"
+              f"Angle: {topic.angle}\nAudience questions: {topic.evidence.get('questions', [])}\n"
+              f"Hooks that performed well (patterns to learn from, do not copy):\n{lib}\n"
+              "Return a JSON list of {text, pattern (question|number|mistake|myth|story|curiosity|statement)}.")
+    return llm.json(agent="hook_generator", system=brand.system_context(), prompt=prompt, mock=mock)
+
+
+def score_hooks(llm: LLM, brand: Brand, hooks: list[dict], library: list[Hook]) -> list[dict]:
+    prior: dict[str, list[float]] = {}
+    for h in library:
+        prior.setdefault(h.pattern or "statement", []).append(h.score)
+
+    def heuristic(h: dict) -> float:
+        words = len(h["text"].split())
+        sc = 0.4
+        sc += 0.2 if 5 <= words <= 12 else 0.0
+        sc += 0.1 if "?" in h["text"] or re.search(r"\d", h["text"]) else 0.0
+        pats = prior.get(h.get("pattern") or "statement")
+        sc += 0.3 * (sum(pats) / len(pats)) if pats else 0.15
+        return round(min(sc, 1.0), 3)
+
+    def mock():
+        return [{"index": i, "score": heuristic(h)} for i, h in enumerate(hooks)]
+
+    prompt = ("Score each hook 0-1 for stopping the scroll for our audience while staying compliant. "
+              "Return a JSON list of {index, score}.\n" + "\n".join(f"{i}. {h['text']}" for i, h in enumerate(hooks)))
+    llm_scores = {r["index"]: float(r["score"]) for r in llm.json(agent="hook_scorer", system=brand.system_context(),
+                                                                    prompt=prompt, mock=mock)}
+    scored = [{**h, "score": round(0.5 * heuristic(h) + 0.5 * llm_scores.get(i, heuristic(h)), 3)}
+              for i, h in enumerate(hooks)]
+    return sorted(scored, key=lambda h: h["score"], reverse=True)
+
+
+# ------------------------------------------------------------------ Script Writer
+def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: list[str],
+                 instruction: str | None = None, previous: dict | None = None) -> dict:
+    subj = _subject(topic)
+    disclaimer = brand.compliance.get("short_disclaimer", "")
+    cta = brand.cta[0] if brand.cta else "Follow for more"
+
+    def mock():
+        q = (topic.evidence.get("questions") or [f"What is {subj.lower()}?"])[0]
+        sections = [
+            {"label": "hook", "voiceover": hook["text"], "on_screen": hook["text"]},
+            {"label": "point", "voiceover": f"People keep asking: {q} Here is the simple answer.",
+             "on_screen": "The simple answer"},
+            {"label": "point", "voiceover": f"{subj} is easier when you see it with a small example. "
+                                            "Start small, understand the risk, and never trade money you need.",
+             "on_screen": "Start small, know the risk"},
+            {"label": "cta", "voiceover": f"{cta}.", "on_screen": cta},
+        ]
+        if instruction:
+            short = re.split(r"(?<=[.?!])\s", hook["text"])[0]
+            sections[0]["voiceover"] = sections[0]["on_screen"] = short
+        return {
+            "title": topic.title, "hook": sections[0]["voiceover"], "sections": sections,
+            "caption": f"{topic.title}\n\n{subj} explained in under a minute.\n\n{cta}\n\n{disclaimer}",
+            "hashtags": ["#stockmarket", "#investing", "#learnwithshoonya"],
+            "cta": cta, "claims": [], "duration_sec": 40,
+        }
+
+    prompt = (
+        f"Write a 30-45 second vertical video script.\nTopic: {topic.title}\nAngle: {topic.angle}\n"
+        f"Format: {topic.suggested_format}\nOpening hook to use: {hook['text']}\n"
+        f"Research pack: {topic.evidence}\nExamples of our voice:\n- " + "\n- ".join(examples[:5]) + "\n"
+        f"Approved call to action options: {brand.cta}\n"
+        f"The caption must end with this disclaimer: {disclaimer}\n"
+        + (f"Revision instruction from the reviewer: {instruction}\nPrevious draft: {previous}\n" if instruction else "")
+        + "Use only facts present in the research pack or approved claims. Never write placeholders such as "
+          "[X] or [SECTOR]; if a figure is not in the research pack, explain the concept without it.\n"
+        + "Return JSON {title, hook, sections: [{label: hook|point|cta, voiceover, on_screen (max 6 words)}], "
+          "caption, hashtags (max 5), cta, claims (every factual claim made, as short strings), duration_sec}."
+    )
+    return llm.json(agent="script_writer", system=brand.system_context(), prompt=prompt, mock=mock)
+
+
+# ------------------------------------------------------------------ Fact & Compliance Checker
+_RULES = [
+    (re.compile(r"\b(buy|sell)\s+(this|these|the)\s+(stock|share)s?\b", re.I), "buy/sell call"),
+    (re.compile(r"\btarget\s+(price|of)\b", re.I), "target price"),
+    (re.compile(r"\b(guarantee[ds]?|assured|promise[ds]?)\b.{0,40}\b(return|profit|gain|income)s?\b", re.I),
+     "promise of returns"),
+    (re.compile(r"\b\d+(\.\d+)?\s?%\s*(monthly|weekly|daily)?\s*(return|profit|gain)s?\b", re.I),
+     "specific return figure"),
+]
+
+
+def script_text(script: dict) -> str:
+    parts = [script.get("title", ""), script.get("hook", "")]
+    for sec in script.get("sections", []):
+        parts += [sec.get("voiceover", ""), sec.get("on_screen", "")]
+    parts.append(script.get("caption", ""))
+    return "\n".join(p for p in parts if p)
+
+
+def compliance_check(llm: LLM, brand: Brand, script: dict) -> dict:
+    """Returns {passed, issues: [{severity: block|fix, issue}], fixed: [...]} and may auto-fix the caption."""
+    text = script_text(script)
+    low = text.lower()
+    issues: list[dict] = []
+    fixed: list[str] = []
+    for phrase in brand.compliance.get("banned_phrases", []) + brand.keywords.get("banned", []):
+        if phrase.lower() in low:
+            issues.append({"severity": "block", "issue": f"banned phrase: '{phrase}'"})
+    placeholders = sorted(set(re.findall(r"\[[A-Z][A-Z0-9_ ]{1,30}\]|\{\{[^}]+\}\}", text)))
+    if placeholders:
+        issues.append({"severity": "block", "issue": f"unfilled placeholders: {', '.join(placeholders)}"})
+    for rx, label in _RULES:
+        if rx.search(text):
+            issues.append({"severity": "block", "issue": f"{label}: '{rx.search(text).group(0)}'"})
+    approved = [c.lower() for c in brand.product_facts.get("approved_claims", [])]
+    for claim in script.get("claims", []):
+        if brand.name.lower() in claim.lower() and not any(claim.lower() in a or a in claim.lower() for a in approved):
+            issues.append({"severity": "block", "issue": f"unverified claim about {brand.name}: '{claim}'"})
+    short = brand.compliance.get("short_disclaimer", "")
+    full = brand.compliance.get("standard_disclaimer", "")
+    caption = script.get("caption", "")
+    if short and short.lower() not in caption.lower() and full.lower() not in caption.lower():
+        script["caption"] = f"{caption.rstrip()}\n\n{short}"
+        fixed.append("added disclaimer to caption")
+
+    def mock():
+        return []
+
+    prompt = ("You are an independent compliance reviewer for a SEBI-registered broker. Review this script. "
+              "Flag stock tips, buy/sell calls, promised or implied returns, misleading statements, unverified "
+              "claims about the brand, fear or FOMO, and anything in the blocked or review topics. Return a JSON list "
+              "of {severity: block|fix, issue}; return [] if it is compliant.\n\n" + text)
+    issues += llm.json(agent="compliance_checker", system=brand.system_context(), prompt=prompt, mock=mock)
+    return {"passed": not any(i["severity"] == "block" for i in issues), "issues": issues, "fixed": fixed}
