@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -59,6 +60,15 @@ class Settings(BaseSettings):
 
     force_mock: bool = False
     run_scheduler: bool = False             # run all agent cycles inside the API process (single-instance hosting)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def _clean(cls, v):
+        """Pasted secrets often carry spaces, line breaks or quotes; strip them."""
+        if isinstance(v, str):
+            v = v.strip().strip('"').strip("'").strip()
+            return v
+        return v
 
     def live(self, *values: str | None) -> bool:
         """True when every given credential is set and mocks are not forced."""
