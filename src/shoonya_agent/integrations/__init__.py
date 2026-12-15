@@ -1,0 +1,103 @@
+"""Builds the right adapter for each platform: real when credentials exist, mock in local development.
+
+Rule: a platform with credentials uses its real adapter. Without credentials it
+uses a mock only when ENV=local (or FORCE_MOCK=true); in staging/prod it is
+skipped, so sample data never mixes with real data.
+"""
+
+from __future__ import annotations
+
+import logging
+
+from ..brand import Brand
+from ..settings import Settings
+from .avatar import MockAvatarVendor, VendorAvatar
+from .base import ApprovalNotifier, AvatarVendor, CompetitorSource, Publisher, ResearchSource
+from .meta import FacebookReelsPublisher, InstagramClient, InstagramPublisher
+from .mock import MockCompetitorSource, MockPublisher, MockResearchSource
+from .other_platforms import NotReadyPublisher, RedditResearchClient, XResearchClient
+from .slack import LogNotifier, SlackNotifier
+from .storage import LocalStorage, S3Storage
+from .youtube import YouTubeClient, YouTubePublisher
+
+log = logging.getLogger(__name__)
+
+
+def _mock_ok(s: Settings) -> bool:
+    return s.force_mock or s.env == "local"
+
+
+def research_sources(s: Settings, brand: Brand) -> list[ResearchSource]:
+    out: list[ResearchSource] = []
+    plan = {
+        "youtube": YouTubeClient(s.youtube_api_key) if s.live(s.youtube_api_key) else None,
+        "instagram": InstagramClient(s.meta_access_token, s.instagram_user_id)
+        if s.live(s.meta_access_token, s.instagram_user_id) else None,
+        "x": XResearchClient(s.x_bearer_token) if s.live(s.x_bearer_token) else None,
+        "reddit": RedditResearchClient(s.reddit_client_id, s.reddit_client_secret, brand.keywords.get("subreddits", []))
+        if s.live(s.reddit_client_id, s.reddit_client_secret) else None,
+        "google": None,  # GoogleTrendsSource once a data provider is chosen
+    }
+    for platform, client in plan.items():
+        if client is not None:
+            out.append(client)
+        elif _mock_ok(s):
+            out.append(MockResearchSource(platform))
+        else:
+            log.warning("research source %s skipped: no credentials", platform)
+    return out
+
+
+def competitor_sources(s: Settings) -> dict[str, CompetitorSource]:
+    out: dict[str, CompetitorSource] = {}
+    if s.live(s.youtube_api_key):
+        out["youtube"] = YouTubeClient(s.youtube_api_key)
+    elif _mock_ok(s):
+        out["youtube"] = MockCompetitorSource("youtube")
+    if s.live(s.meta_access_token, s.instagram_user_id):
+        out["instagram"] = InstagramClient(s.meta_access_token, s.instagram_user_id)
+    elif _mock_ok(s):
+        out["instagram"] = MockCompetitorSource("instagram")
+    return out
+
+
+def publishers(s: Settings, brand: Brand) -> dict[str, Publisher]:
+    live = {
+        "instagram": InstagramPublisher(s.meta_access_token, s.instagram_user_id)
+        if s.live(s.meta_access_token, s.instagram_user_id) else None,
+        "facebook": FacebookReelsPublisher(s.meta_access_token, s.facebook_page_id)
+        if s.live(s.meta_access_token, s.facebook_page_id) else None,
+        "youtube": YouTubePublisher(s.youtube_oauth_client_id, s.youtube_oauth_client_secret,
+                                    s.youtube_oauth_refresh_token, s.youtube_api_key)
+        if s.live(s.youtube_oauth_client_id, s.youtube_oauth_client_secret, s.youtube_oauth_refresh_token) else None,
+        "linkedin": NotReadyPublisher("linkedin", "needs Community Management API approval and video upload flow")
+        if s.live(s.linkedin_access_token) else None,
+        "x": NotReadyPublisher("x", "posting with media is not built yet") if s.live(s.x_bearer_token) else None,
+    }
+    out: dict[str, Publisher] = {}
+    for platform in brand.enabled_platforms():
+        if live.get(platform) is not None:
+            out[platform] = live[platform]
+        elif _mock_ok(s):
+            out[platform] = MockPublisher(platform)
+        else:
+            log.warning("publisher %s skipped: no credentials", platform)
+    return out
+
+
+def avatar_vendor(s: Settings, brand: Brand) -> AvatarVendor:
+    if s.avatar_vendor != "mock" and s.live(s.avatar_api_key):
+        return VendorAvatar(s.avatar_vendor, s.avatar_api_key)
+    return MockAvatarVendor(brand.brand.get("colors", {}).get("primary", "#1F3A5F"), brand.brand.get("font_file"))
+
+
+def notifier(s: Settings) -> ApprovalNotifier:
+    if s.live(s.slack_bot_token, s.slack_approval_channel):
+        return SlackNotifier(s.slack_bot_token, s.slack_approval_channel)
+    return LogNotifier()
+
+
+def storage(s: Settings):
+    if s.s3_bucket:
+        return S3Storage(s.s3_bucket, s.aws_region)
+    return LocalStorage(s.media_dir, s.public_base_url)
