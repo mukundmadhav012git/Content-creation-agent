@@ -1,0 +1,131 @@
+# =====================================================================
+# Shoonya brand context: the "Context & Memory" component every agent reads.
+# Fill the TODO(team) items from the documents the marketing, product and
+# compliance teams provide (see docs/ACCOUNTS_SETUP.md and the six
+# "Required Documents" Word files). Values below are starter placeholders.
+# =====================================================================
+
+brand:
+  name: Shoonya
+  website: https://shoonya.com
+  handles:                       # TODO(team): confirm official handles
+    instagram: shoonya_placeholder
+    youtube: shoonya_placeholder
+    facebook: shoonya_placeholder
+    linkedin: shoonya_placeholder
+    x: shoonya_placeholder
+  colors:                        # TODO(team): from brand guidelines
+    primary: "#1F3A5F"
+    accent: "#F2A623"
+    text: "#FFFFFF"
+  font_file: /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf   # TODO(team): brand font file path
+
+voice:
+  tone: "Friendly, clear and confident. Explains markets simply without hype."
+  language_mix: "English with natural Hinglish phrases for reels; plain English for LinkedIn."
+  do:
+    - Use short sentences and everyday examples
+    - Explain jargon the first time it appears
+    - End with one clear call to action
+  dont:
+    - Hype, fear or FOMO language
+    - Stock tips or buy/sell calls
+    - Mocking other brokers or traders
+  examples:                      # TODO(team): paste 3-5 real posts the team likes
+    - "Stop-loss kya hota hai? 30 seconds mein samjhiye. It is an order that exits your trade automatically if price moves against you."
+    - "T+1 settlement means your shares reach your demat account one working day after you buy."
+
+audience:
+  segments:
+    - First-time investors, 22-35, mostly mobile-first
+    - Active traders in equity and F&O
+  pain_points:
+    - Confusing jargon and charges
+    - Fear of losing money on the first trade
+
+pillars:                         # target_share must add up to 100
+  - name: Education
+    target_share: 40
+    description: Investing and trading basics explained simply
+  - name: Market updates
+    target_share: 25
+    description: What moved the market and why, without recommendations
+  - name: Product demos
+    target_share: 20
+    description: How to do things in the Shoonya app
+  - name: Myth-busting
+    target_share: 15
+    description: Common beginner misconceptions
+
+product_facts:                   # TODO(product): only claims listed here may be made about Shoonya
+  approved_claims:
+    - "Shoonya is a stock trading and investing platform by Finvasia."
+  app_link: https://shoonya.com  # TODO(growth): add UTM-tagged app link
+  features: []
+
+campaigns: []                    # TODO(marketing): [{name, start, end, priority 1-5, keywords: [..]}]
+
+competitors:                     # TODO(marketing): real handles and tiers
+  - {name: Competitor A, platform: youtube, handle: "@competitor_a", tier: core}
+  - {name: Competitor B, platform: instagram, handle: competitor_b, tier: core}
+  - {name: Competitor C, platform: youtube, handle: "@competitor_c", tier: watch}
+
+keywords:
+  seeds: [stock market, nifty, sensex, ipo, f&o, options trading, stop loss, demat account, sip, budget]
+  branded: ["#Shoonya"]          # TODO(marketing)
+  banned: [sure shot, jackpot, guaranteed profit, multibagger tip]
+  subreddits: []                 # TODO(team): only after Reddit grants commercial API access
+
+restricted_sources: []           # TODO(compliance): handles or domains never to use
+
+compliance:                      # TODO(compliance): confirm all wording before go-live
+  banned_phrases:
+    - guaranteed return
+    - guaranteed profit
+    - assured return
+    - risk-free
+    - sure shot
+    - double your money
+    - buy this stock
+    - sell this stock
+    - target price
+  standard_disclaimer: "Investments in securities market are subject to market risks. Read all the related documents carefully before investing."
+  short_disclaimer: "Investments are subject to market risks."
+  ai_label: "AI-generated"
+  review_topics: [specific stock recommendations, unlisted shares, crypto, political events, customer complaints]
+  blocked_topics: [stock tips, guaranteed returns, insider information]
+
+cta:
+  - "Open your Shoonya account: link in bio"
+  - "Follow for one market concept every day"
+
+avatar:                          # TODO(marketing): approved persona brief
+  persona_name: Shoonya Guide
+  look: "Friendly presenter, late 20s, smart casual, clean studio background"
+  voice: "Warm, clear, Indian English with Hinglish ease"
+  real_person: false             # set true only with a signed consent agreement on file
+
+posting:
+  timezone: Asia/Kolkata
+  platforms:
+    instagram: {enabled: true, max_per_day: 2, windows: ["09:30", "19:30"]}
+    youtube:   {enabled: true, max_per_day: 1, windows: ["18:00"]}
+    facebook:  {enabled: false, max_per_day: 1, windows: ["20:00"]}
+    linkedin:  {enabled: false, max_per_day: 1, windows: ["10:30"]}
+    x:         {enabled: false, max_per_day: 2, windows: ["09:00", "17:00"]}
+  blackout_dates: []             # TODO(marketing): market holidays, results days, incidents
+
+approval:
+  approvers: []                  # TODO(marketing): Slack user IDs
+  timeout_hours: 24              # unapproved content is never published
+
+scoring:
+  default_weights:
+    velocity: 0.25
+    audience_fit: 0.15
+    strategy_fit: 0.20
+    competitor_proof: 0.15
+    question_demand: 0.15
+    freshness: 0.10
+  risk_penalty: 0.5
+  daily_content_jobs: 3
