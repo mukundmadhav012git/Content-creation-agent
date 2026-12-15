@@ -1,0 +1,17 @@
+# Free mock deployment on Render (Blueprint). Everything runs in mock mode with the scheduler inside the web process.
+# Data is reset when the free instance restarts; set DATABASE_URL and CHECKPOINT_DATABASE_URL to a free Postgres
+# (for example Neon) to keep it.
+services:
+  - type: web
+    name: shoonya-content-agent
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: ENV
+        value: local
+      - key: RUN_SCHEDULER
+        value: "true"
+      - key: API_KEY
+        generateValue: true

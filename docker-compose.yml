@@ -1,0 +1,40 @@
+# Local stack: Postgres + API + scheduler, all agents in mock mode until keys are added to .env
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: shoonya
+      POSTGRES_PASSWORD: shoonya
+      POSTGRES_DB: shoonya
+    ports: ["5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shoonya"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    command: ["serve"]
+    env_file: [.env]
+    environment: &db
+      DATABASE_URL: postgresql+psycopg://shoonya:shoonya@db:5432/shoonya
+      CHECKPOINT_DATABASE_URL: postgresql://shoonya:shoonya@db:5432/shoonya
+      MEDIA_DIR: /app/data/media
+    ports: ["8000:8000"]
+    volumes: [media:/app/data/media]
+    depends_on:
+      db: {condition: service_healthy}
+
+  scheduler:
+    build: .
+    command: ["scheduler"]
+    env_file: [.env]
+    environment: *db
+    volumes: [media:/app/data/media]
+    depends_on:
+      db: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  media:
