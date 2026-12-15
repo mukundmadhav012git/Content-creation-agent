@@ -1,4 +1,5 @@
-# Free mock deployment on Render (Blueprint). Everything runs in mock mode with the scheduler inside the web process.
+# Free mock deployment on Render (Blueprint). Sample data, placeholder avatar and mock publishing,
+# with real Claude and Slack approvals once their keys are entered. The scheduler runs inside the web process.
 # Data is reset when the free instance restarts; set DATABASE_URL and CHECKPOINT_DATABASE_URL to a free Postgres
 # (for example Neon) to keep it.
 services:
@@ -15,3 +16,11 @@ services:
         value: "true"
       - key: API_KEY
         generateValue: true
+      - key: SLACK_APPROVAL_CHANNEL
+        value: C0CSVPBEK44
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: SLACK_BOT_TOKEN
+        sync: false
+      - key: SLACK_SIGNING_SECRET
+        sync: false
