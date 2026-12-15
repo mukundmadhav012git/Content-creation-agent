@@ -1,0 +1,133 @@
+"""End-to-end tests in mock mode: every agent group runs, including real FFmpeg rendering."""
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from shoonya_agent.db import session_scope
+from shoonya_agent.models import (AgentRun, ContentJob, ContentPerformance, PublishedContent, ScoringWeights,
+                                  Topic, Video)
+
+LATER = datetime.now(timezone.utc) + timedelta(days=15)
+
+
+def test_research_cycle_ranks_topics_and_blocks_tips(pipeline):
+    out = pipeline.research_cycle()
+    assert out["researcher.collect"] > 0 and out["competitor.track"] > 0
+    with session_scope() as s:
+        topics = s.scalars(select(Topic)).all()
+        assert len(topics) >= 5
+        blocked = [t for t in topics if t.status == "rejected"]
+        assert blocked and all(t.compliance_risk == "blocked" for t in blocked)
+        assert s.scalars(select(Video).where(Video.is_viral.is_(True))).first() is not None
+        best = max((t for t in topics if t.status == "candidate"), key=lambda t: t.score_total)
+        assert set(best.score_breakdown) >= {"velocity", "strategy_fit", "competitor_proof", "risk"}
+        assert best.evidence["top_items"]
+        assert s.scalars(select(AgentRun).where(AgentRun.status == "failed")).first() is None
+
+
+def test_full_content_flow_with_revision_publish_and_analytics(pipeline):
+    pipeline.research_cycle()
+    [job_id] = pipeline.plan_and_start(limit=1)
+    with session_scope() as s:
+        job = s.get(ContentJob, job_id)
+        assert job.status == "awaiting_approval"
+        assert Path(job.final_video_path).exists() and Path(job.thumbnail_path).exists()
+        assert "AI-generated" in job.caption and "market risks" in job.caption
+        first_raw = job.raw_video_path
+
+    assert pipeline.decide(job_id, "reject", "video", "make captions bigger", "qa") == "awaiting_approval"
+    with session_scope() as s:
+        events = [h["event"] for h in s.get(ContentJob, job_id).history]
+    assert events.count("script_written") == 1 and events.count("video_generated") == 2   # video-only revision
+
+    assert pipeline.decide(job_id, "approve", reviewer="qa") == "scheduled"
+    with pytest.raises(ValueError):
+        pipeline.decide(job_id, "approve")                      # no longer waiting
+
+    assert pipeline.publish_due(now=LATER) == {"published": 2, "failed": 0}
+    res = pipeline.analytics_cycle(now=LATER + timedelta(days=2))
+    assert res["collected"] == 2
+    with session_scope() as s:
+        assert s.get(ContentJob, job_id).status == "published"
+        assert {p.platform for p in s.scalars(select(PublishedContent)).all()} == {"instagram", "youtube"}
+        assert s.scalars(select(ContentPerformance)).first() is not None
+    assert first_raw
+
+
+def test_compliance_failure_stops_after_retries(pipeline, monkeypatch):
+    from shoonya_agent.agents import script
+
+    def bad_script(*a, **k):
+        return {"title": "x", "hook": "guaranteed profit every week",
+                "sections": [{"label": "hook", "voiceover": "guaranteed profit every week", "on_screen": "x"}],
+                "caption": "x", "claims": [], "cta": "x", "hashtags": []}
+
+    monkeypatch.setattr(script, "write_script", bad_script)
+    pipeline.research_cycle()
+    [job_id] = pipeline.plan_and_start(limit=1)
+    with session_scope() as s:
+        job = s.get(ContentJob, job_id)
+        assert job.status == "compliance_failed"
+        assert job.final_video_path is None                     # nothing rendered, nothing sent for approval
+        assert s.get(Topic, job.topic_id).status == "rejected"
+
+
+def test_learning_updates_weights_after_enough_posts(pipeline):
+    from shoonya_agent.agents import analytics
+
+    with session_scope() as s:
+        for i in range(6):
+            t = Topic(title=f"t{i}", pillar="Education", score_breakdown={
+                "velocity": i / 5, "audience_fit": 0.5, "strategy_fit": 0.5, "competitor_proof": 1 - i / 5,
+                "question_demand": 0.5, "freshness": 1.0})
+            s.add(t)
+            s.flush()
+            j = ContentJob(topic_id=t.id)
+            s.add(j)
+            s.flush()
+            pc = PublishedContent(job_id=j.id, topic_id=t.id, platform="instagram", status="published",
+                                  scheduled_for=datetime.now(timezone.utc), published_at=datetime.now(timezone.utc))
+            s.add(pc)
+            s.flush()
+            s.add(ContentPerformance(content_id=pc.id, hours_since_post=24, metrics={"views": 1000 * (i + 1)}))
+        s.flush()
+        summary = analytics.learn(s)
+    assert summary["weights_updated"] and summary["version"] == 2
+    w = summary["new_weights"]
+    assert w["velocity"] > w["competitor_proof"]          # velocity tracked performance, competitor proof did not
+    assert abs(sum(w.values()) - 1) < 0.01
+    with session_scope() as s:
+        assert len(s.scalars(select(ScoringWeights).where(ScoringWeights.is_active.is_(True))).all()) == 1
+
+
+def test_api_endpoints(pipeline):
+    from shoonya_agent.api import create_app
+
+    client = TestClient(create_app(pipeline))
+    assert client.get("/health").json()["llm"] == "mock"
+    assert "Shoonya content agents" in client.get("/").text
+    assert client.post("/cycles/research").status_code == 200
+    topics = client.get("/topics").json()
+    assert topics
+    job_id = client.post("/content-jobs", json={"topic_id": topics[0]["id"]}).json()["job_id"]
+    detail = client.get(f"/content-jobs/{job_id}").json()
+    assert detail["status"] == "awaiting_approval"
+    assert client.get(f"/media/{job_id}/thumbnail.jpg").status_code == 200
+    assert client.get("/media/../../etc/passwd").status_code == 404
+    r = client.post(f"/content-jobs/{job_id}/decision", json={"decision": "approve", "reviewer": "api"})
+    assert r.json()["status"] == "scheduled"
+    assert client.post(f"/content-jobs/{job_id}/decision", json={"decision": "approve"}).status_code == 409
+    assert client.post("/slack/actions", data={"payload": "{}"}).status_code == 401
+
+
+def test_approval_survives_restart_without_durable_checkpoints(pipeline):
+    from shoonya_agent.pipeline import Pipeline
+
+    pipeline.research_cycle()
+    [job_id] = pipeline.plan_and_start(limit=1)
+    fresh = Pipeline()                                    # new process: in-memory checkpoints are gone
+    assert fresh.decide(job_id, "approve", reviewer="qa") == "scheduled"
