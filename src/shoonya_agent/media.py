@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import textwrap
 from pathlib import Path
 
-W, H, FPS = 1080, 1920, 30
+# Output size. Production: 1080x1920. Small hosts (e.g. Render free, 512 MB) can set VIDEO_WIDTH=720 VIDEO_HEIGHT=1280.
+W = int(os.environ.get("VIDEO_WIDTH", "1080"))
+H = int(os.environ.get("VIDEO_HEIGHT", "1920"))
+FPS = 30
+S = W / 1080            # layout scale factor; every pixel size below is designed at 1080 wide
+
+# Low-memory H.264 settings: one thread and a short lookahead keep the encoder well under 200 MB.
+X264 = ["-c:v", "libx264", "-preset", "veryfast", "-threads", "1", "-x264-params", "rc-lookahead=10",
+        "-pix_fmt", "yuv420p"]
+
+
+def px(n: float) -> int:
+    return max(1, int(round(n * S)))
 
 
 def ffmpeg(*args: str) -> None:
