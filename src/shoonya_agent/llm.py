@@ -51,11 +51,20 @@ class LLM:
         self.settings = settings or get_settings()
         self.live = self.settings.live(self.settings.anthropic_api_key)
         self.tokens_used = 0
+        self.fallbacks = 0
         self._client = None
         if self.live:
             import anthropic
 
             self._client = anthropic.Anthropic(api_key=self.settings.anthropic_api_key)
+
+    # Answers come back through a forced tool call, so the API hands us parsed JSON instead of free text.
+    _TOOL = {
+        "name": "respond",
+        "description": "Return your complete answer in the 'data' field, in exactly the JSON shape the user asked for.",
+        "input_schema": {"type": "object", "properties": {"data": {"description": "The answer (JSON object or array)"}},
+                         "required": ["data"]},
+    }
 
     def json(self, *, agent: str, system: str, prompt: str, mock: Callable[[], Any],
              max_tokens: int | None = None) -> Any:
@@ -63,17 +72,40 @@ class LLM:
             return mock()
         last_error: Exception | None = None
         for attempt in range(2):
-            resp = self._client.messages.create(
-                model=self.settings.llm_model,
-                max_tokens=max_tokens or self.settings.llm_max_tokens,
-                system=system,
-                messages=[{"role": "user", "content": prompt + "\n\nRespond with valid JSON only, no commentary."}],
-            )
+            try:
+                resp = self._client.messages.create(
+                    model=self.settings.llm_model,
+                    max_tokens=max_tokens or self.settings.llm_max_tokens,
+                    system=system,
+                    tools=[self._TOOL],
+                    tool_choice={"type": "tool", "name": "respond"},
+                    messages=[{"role": "user", "content": prompt}],
+                )
+            except Exception as exc:  # noqa: BLE001  auth errors etc. must surface
+                if "authentication" in type(exc).__name__.lower() or "permission" in type(exc).__name__.lower():
+                    raise
+                last_error = exc
+                log.warning("agent %s call failed (attempt %s): %s", agent, attempt + 1, exc)
+                continue
             self.tokens_used += resp.usage.input_tokens + resp.usage.output_tokens
-            text = "".join(b.text for b in resp.content if getattr(b, "type", "") == "text")
+            for block in resp.content:
+                if getattr(block, "type", "") == "tool_use":
+                    data = (block.input or {}).get("data")
+                    if isinstance(data, str):          # some models wrap the JSON in a string
+                        try:
+                            data = parse_json(data)
+                        except (json.JSONDecodeError, ValueError):
+                            data = None
+                    if data is not None:
+                        return data
+            text = "".join(getattr(b, "text", "") for b in resp.content)
             try:
                 return parse_json(text)
             except (json.JSONDecodeError, ValueError) as exc:
                 last_error = exc
-                log.warning("agent %s returned invalid JSON (attempt %s)", agent, attempt + 1)
-        raise LLMError(f"{agent}: model did not return valid JSON: {last_error}")
+                log.warning("agent %s returned unusable output (attempt %s, stop=%s)", agent, attempt + 1,
+                            resp.stop_reason)
+        # Degrade instead of failing the whole cycle: use the deterministic fallback and say so in the logs.
+        log.error("agent %s: falling back to rule-based output after model errors: %s", agent, last_error)
+        self.fallbacks += 1
+        return mock()
