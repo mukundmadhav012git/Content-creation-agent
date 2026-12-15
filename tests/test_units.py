@@ -89,17 +89,22 @@ def test_feedback_routes(brand):
 
 
 # ---------------------------------------------------------------- live LLM path (fake client, no network)
-def test_llm_live_path_parses_fenced_json_and_counts_tokens(env):
+def test_llm_live_path_uses_tool_output_and_falls_back(env):
     from types import SimpleNamespace
 
     from shoonya_agent.settings import Settings
 
     llm = LLM(Settings(anthropic_api_key="test", force_mock=False))
-    reply = SimpleNamespace(content=[SimpleNamespace(type="text", text='Here:\n```json\n[{"a": 1}]\n```')],
-                            usage=SimpleNamespace(input_tokens=10, output_tokens=5))
-    llm._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: reply))
+    tool = SimpleNamespace(content=[SimpleNamespace(type="tool_use", input={"data": [{"a": 1}]})],
+                           usage=SimpleNamespace(input_tokens=10, output_tokens=5), stop_reason="tool_use")
+    llm._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: tool))
     assert llm.json(agent="t", system="s", prompt="p", mock=lambda: None) == [{"a": 1}]
     assert llm.tokens_used == 15
+    broken = SimpleNamespace(content=[SimpleNamespace(type="text", text='[{"a": 1 "b"}]')],
+                             usage=SimpleNamespace(input_tokens=1, output_tokens=1), stop_reason="end_turn")
+    llm._client = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: broken))
+    assert llm.json(agent="t", system="s", prompt="p", mock=lambda: ["fallback"]) == ["fallback"]
+    assert llm.fallbacks == 1
 
 
 def test_placeholders_are_blocked(brand):
