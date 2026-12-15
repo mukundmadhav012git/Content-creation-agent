@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from ..brand import Brand
 from ..integrations.base import IntegrationNotReady, ResearchSource, SocialItem
-from ..llm import LLM
+from ..llm import LLM, num
 from ..models import MetricSnapshot, PublishedContent, RawItem, ScoringWeights, Source, Topic, Trend, Video
 from . import text as tx
 
@@ -168,13 +168,13 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
         + "\n".join(f"cluster {c['cluster_id']} ({', '.join(c['platforms'])}; flags: {c['flags']}): "
                     + " | ".join(c["titles"]) for c in clusters)
     )
-    labels = {r["cluster_id"]: r for r in llm.json(agent="trend_analyst", system=brand.system_context(),
-                                                     prompt=prompt, mock=mock)}
+    labels = {r.get("cluster_id"): r for r in llm.json(agent="trend_analyst", system=brand.system_context(),
+                                                         prompt=prompt, mock=mock) if isinstance(r, dict)}
     max_v = max(c["velocity"] for c in clusters) or 1.0
     written = 0
     for c in clusters:
         lab = labels.get(c["cluster_id"])
-        if not lab:
+        if not lab or not lab.get("name"):
             continue
         risk = "blocked" if c["flags"] else lab.get("compliance_risk", "low")
         trend = s.scalar(select(Trend).where(Trend.name == lab["name"]))
@@ -241,18 +241,18 @@ def rank_topics(s: Session, llm: LLM, brand: Brand) -> int:
               "{trend_id, title, angle, suggested_format, audience_fit (0-1 fit with our audience)}.\n\n"
               + "\n".join(f"trend {t.id}: {t.name} | pillar {t.pillar} | {t.description} | questions: {t.questions}"
                           for t in trends))
-    proposals = {p["trend_id"]: p for p in llm.json(agent="topic_ranker", system=brand.system_context(),
-                                                      prompt=prompt, mock=mock)}
+    proposals = {p.get("trend_id"): p for p in llm.json(agent="topic_ranker", system=brand.system_context(),
+                                                          prompt=prompt, mock=mock) if isinstance(p, dict)}
     created = 0
     for t in trends:
         p = proposals.get(t.id)
-        if not p:
+        if not p or not p.get("title"):
             continue
         tk = tx.tokens(f"{t.name} {t.description or ''}")
         comp = max((tx.overlap(tk, h) for _v, h in viral_hooks), default=0.0)
         factors = {
             "velocity": round(t.velocity / max_v, 3),
-            "audience_fit": float(p.get("audience_fit", 0.6)),
+            "audience_fit": num(p.get("audience_fit"), 0.6),
             "strategy_fit": round(0.7 * gaps.get(t.pillar, 0.5) + 0.3 * (1.0 if tk & campaign_terms else 0.0), 3),
             "competitor_proof": round(min(1.0, comp), 3),
             "question_demand": round(min(1.0, len(t.questions or []) / 5), 3),

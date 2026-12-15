@@ -15,7 +15,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..brand import Brand
-from ..llm import LLM
+from ..llm import LLM, num
 from ..models import ContentJob, ContentPerformance, Hook, PublishedContent, Topic
 
 
@@ -57,7 +57,9 @@ def generate_hooks(llm: LLM, brand: Brand, topic: Topic, library: list[Hook], n:
               f"Angle: {topic.angle}\nAudience questions: {topic.evidence.get('questions', [])}\n"
               f"Hooks that performed well (patterns to learn from, do not copy):\n{lib}\n"
               "Return a JSON list of {text, pattern (question|number|mistake|myth|story|curiosity|statement)}.")
-    return llm.json(agent="hook_generator", system=brand.system_context(), prompt=prompt, mock=mock)
+    hooks = llm.json(agent="hook_generator", system=brand.system_context(), prompt=prompt, mock=mock)
+    hooks = [h for h in hooks if isinstance(h, dict) and h.get("text")]
+    return hooks or mock()
 
 
 def score_hooks(llm: LLM, brand: Brand, hooks: list[dict], library: list[Hook]) -> list[dict]:
@@ -79,8 +81,8 @@ def score_hooks(llm: LLM, brand: Brand, hooks: list[dict], library: list[Hook]) 
 
     prompt = ("Score each hook 0-1 for stopping the scroll for our audience while staying compliant. "
               "Return a JSON list of {index, score}.\n" + "\n".join(f"{i}. {h['text']}" for i, h in enumerate(hooks)))
-    llm_scores = {r["index"]: float(r["score"]) for r in llm.json(agent="hook_scorer", system=brand.system_context(),
-                                                                    prompt=prompt, mock=mock)}
+    llm_scores = {r.get("index"): num(r.get("score"), 0.5) for r in llm.json(
+        agent="hook_scorer", system=brand.system_context(), prompt=prompt, mock=mock) if isinstance(r, dict)}
     scored = [{**h, "score": round(0.5 * heuristic(h) + 0.5 * llm_scores.get(i, heuristic(h)), 3)}
               for i, h in enumerate(hooks)]
     return sorted(scored, key=lambda h: h["score"], reverse=True)
@@ -126,7 +128,22 @@ def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: lis
         + "Return JSON {title, hook, sections: [{label: hook|point|cta, voiceover, on_screen (max 6 words)}], "
           "caption, hashtags (max 5), cta, claims (every factual claim made, as short strings), duration_sec}."
     )
-    return llm.json(agent="script_writer", system=brand.system_context(), prompt=prompt, mock=mock)
+    out = llm.json(agent="script_writer", system=brand.system_context(), prompt=prompt, mock=mock)
+    if not isinstance(out, dict):
+        out = {}
+    secs = [{"label": str(x.get("label", "point")), "voiceover": str(x.get("voiceover", "")).strip(),
+             "on_screen": str(x.get("on_screen") or "")[:60]}
+            for x in out.get("sections") or [] if isinstance(x, dict) and str(x.get("voiceover", "")).strip()]
+    if not secs:
+        return mock()          # unusable model output: fall back to the template draft (compliance still checks it)
+    out["sections"] = secs
+    out.setdefault("title", topic.title)
+    out["hook"] = out.get("hook") or secs[0]["voiceover"]
+    out["caption"] = str(out.get("caption") or topic.title)
+    out["hashtags"] = [h for h in (out.get("hashtags") or []) if isinstance(h, str)][:5]
+    out["cta"] = out.get("cta") or cta
+    out["claims"] = [c for c in (out.get("claims") or []) if isinstance(c, str)]
+    return out
 
 
 # ------------------------------------------------------------------ Fact & Compliance Checker
@@ -181,5 +198,7 @@ def compliance_check(llm: LLM, brand: Brand, script: dict) -> dict:
               "Flag stock tips, buy/sell calls, promised or implied returns, misleading statements, unverified "
               "claims about the brand, fear or FOMO, and anything in the blocked or review topics. Return a JSON list "
               "of {severity: block|fix, issue}; return [] if it is compliant.\n\n" + text)
-    issues += llm.json(agent="compliance_checker", system=brand.system_context(), prompt=prompt, mock=mock)
+    review = llm.json(agent="compliance_checker", system=brand.system_context(), prompt=prompt, mock=mock)
+    issues += [{"severity": "block" if i.get("severity") == "block" else "fix", "issue": str(i.get("issue", ""))}
+               for i in (review if isinstance(review, list) else []) if isinstance(i, dict) and i.get("issue")]
     return {"passed": not any(i["severity"] == "block" for i in issues), "issues": issues, "fixed": fixed}

@@ -108,6 +108,8 @@ def decode_formats(s: Session, llm: LLM, brand: Brand) -> int:
                           f"{(items[v.id].body_text or '')[:300]}" for v in todo))
     results = llm.json(agent="format_decoder", system=brand.system_context(), prompt=prompt, mock=mock)
     for r in results:
+        if not isinstance(r, dict) or r.get("video_id") is None:
+            continue
         v = s.get(Video, r["video_id"])
         if v is None:
             continue
