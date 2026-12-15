@@ -91,6 +91,7 @@ class Trend(Base):
     item_ids: Mapped[list] = mapped_column(JSON, default=list)
     platforms: Mapped[list] = mapped_column(JSON, default=list)
     questions: Mapped[list] = mapped_column(JSON, default=list)
+    region: Mapped[str | None] = mapped_column(String(64), nullable=True)   # estimated from post language/content
     velocity: Mapped[float] = mapped_column(Float, default=0.0)
     engagement: Mapped[float] = mapped_column(Float, default=0.0)
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

@@ -25,7 +25,7 @@ from .agents import analytics, approval, competitor, orchestrator, research, scr
 from .brand import Brand, get_brand
 from .db import init_db, session_scope, track_run
 from .llm import LLM
-from .models import Approval, ContentJob, Hook, Topic
+from .models import Approval, ContentJob, Hook, RawItem, Topic, Video
 from .settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -139,6 +139,46 @@ class Pipeline:
             rec["items_out"] = collected
         return {"collected": collected, **summary}
 
+    # ------------------------------------------------------------------ script preview (no video, no job)
+    @staticmethod
+    def winning_formats(s, limit: int = 4) -> list[dict]:
+        """Formats and hooks that are beating competitors' own averages right now."""
+        vids = s.scalars(select(Video).where(Video.is_viral.is_(True)).order_by(Video.viral_score.desc())).all()
+        out, seen = [], set()
+        for v in vids:
+            key = v.format_label or "other"
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append({"format": key, "example_hook": v.hook_text, "x_median": round(v.viral_score, 1),
+                        "platform": v.platform})
+            if len(out) >= limit:
+                break
+        return out
+
+    def _draft(self, s, topic: Topic, instruction: str | None = None, previous: dict | None = None) -> dict:
+        library = s.scalars(select(Hook).order_by(Hook.score.desc()).limit(20)).all()
+        hooks = script.score_hooks(self.llm, self.brand, script.generate_hooks(self.llm, self.brand, topic, library),
+                                   library)
+        draft = script.write_script(self.llm, self.brand, topic, hooks[0], script.style_examples(s, self.brand),
+                                    instruction, previous, self.winning_formats(s))
+        draft["hook_options"] = [{"text": h["text"], "pattern": h.get("pattern"), "score": h["score"]} for h in hooks]
+        draft["compliance"] = script.compliance_check(self.llm, self.brand, draft)
+        return draft
+
+    def preview_script(self, topic_id: int, instruction: str | None = None) -> dict:
+        """Script agent on demand: research + competitor data -> hooks -> viral script -> compliance. No video."""
+        before = self.llm.tokens_used
+        with track_run("script.preview", topic_id=topic_id) as rec, session_scope() as s:
+            topic = s.get(Topic, topic_id)
+            if topic is None:
+                raise ValueError("topic not found")
+            draft = self._draft(s, topic, instruction, (topic.evidence or {}).get("draft"))
+            topic.evidence = {**(topic.evidence or {}), "draft": draft}     # reassign so the JSON change is saved
+            rec["items_out"] = 1
+            self._tokens(rec, before)
+        return draft
+
     # ------------------------------------------------------------------ content jobs
     def _config(self, job_id: str) -> dict:
         return {"configurable": {"thread_id": job_id}}
@@ -203,15 +243,17 @@ class Pipeline:
             job, topic = s.get(ContentJob, st["job_id"]), s.get(Topic, st["topic_id"])
             job.status = "scripting"
             topic.status = "scripted"
-            library = s.scalars(select(Hook).order_by(Hook.score.desc()).limit(20)).all()
-            hooks = script.score_hooks(self.llm, self.brand, script.generate_hooks(self.llm, self.brand, topic, library), library)
-            best = hooks[0]
+            ready = (topic.evidence or {}).get("draft")
+            if ready and not st.get("instruction") and not job.script and ready.get("compliance", {}).get("passed"):
+                draft = {k: v for k, v in ready.items() if k != "compliance"}   # reuse the approved preview: no extra cost
+            else:
+                draft = self._draft(s, topic, st.get("instruction"), job.script or None)
+                draft.pop("compliance", None)
+            best = (draft.get("hook_options") or [{"text": draft.get("hook", ""), "pattern": None, "score": 0.5}])[0]
             hook_row = Hook(text=best["text"], origin="generated", pattern=best.get("pattern"),
-                            pillar=topic.pillar, score=best["score"], times_used=1)
+                            pillar=topic.pillar, score=best.get("score", 0.5), times_used=1)
             s.add(hook_row)
             s.flush()
-            draft = script.write_script(self.llm, self.brand, topic, best, script.style_examples(s, self.brand),
-                                        st.get("instruction"), job.script or None)
             job.script, job.hook_id = draft, hook_row.id
             self._log(job, "script_written", hook=best["text"], instruction=st.get("instruction"))
             rec["items_out"] = 1

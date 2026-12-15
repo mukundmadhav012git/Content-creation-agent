@@ -16,7 +16,7 @@ from sqlalchemy import select
 
 from .db import session_scope
 from .integrations.slack import REJECT_CATEGORIES, verify_slack_signature
-from .models import AgentRun, Approval, ContentJob, PublishedContent, Topic
+from .models import AgentRun, Approval, ContentJob, PublishedContent, RawItem, Topic, Trend, Video
 from .pipeline import Pipeline
 
 log = logging.getLogger(__name__)
@@ -108,6 +108,56 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
                              .order_by(Topic.score_total.desc()).limit(limit)).all()
             return [{"id": t.id, "title": t.title, "pillar": t.pillar, "score": t.score_total,
                      "breakdown": t.score_breakdown, "risk": t.compliance_risk, "angle": t.angle} for t in rows]
+
+    @app.get("/research", dependencies=[Depends(auth)])
+    def research_view(limit: int = 12):
+        """Research agent output: ranked topics with score breakdown, region, platforms and audience questions."""
+        with session_scope() as s:
+            rows = s.scalars(select(Topic).where(Topic.status.in_(["candidate", "selected", "scripted", "published"]))
+                             .order_by(Topic.score_total.desc()).limit(limit)).all()
+            out = []
+            for t in rows:
+                tr = s.get(Trend, t.trend_id) if t.trend_id else None
+                out.append({"id": t.id, "title": t.title, "angle": t.angle, "pillar": t.pillar, "status": t.status,
+                            "score": round(t.score_total, 3), "breakdown": t.score_breakdown,
+                            "format": t.suggested_format, "risk": t.compliance_risk,
+                            "region": tr.region if tr else None, "platforms": tr.platforms if tr else [],
+                            "trend_status": tr.status if tr else None,
+                            "questions": (t.evidence or {}).get("questions", [])[:3],
+                            "has_draft": bool((t.evidence or {}).get("draft"))})
+            blocked = s.scalars(select(Topic).where(Topic.status == "rejected")).all()
+            return {"topics": out, "blocked": [{"title": b.title, "reason": b.rejection_reason} for b in blocked]}
+
+    @app.get("/competitors", dependencies=[Depends(auth)])
+    def competitors_view(limit: int = 15):
+        """Competitor agent output: best-performing competitor posts and the formats that are winning."""
+        with session_scope() as s:
+            vids = s.scalars(select(Video).where(Video.owner_type == "competitor")
+                             .order_by(Video.viral_score.desc()).limit(limit)).all()
+            posts = []
+            for v in vids:
+                it = s.get(RawItem, v.item_id)
+                m = it.metrics or {}
+                posts.append({"handle": v.handle, "platform": v.platform, "title": it.title, "url": it.url,
+                              "views": v.views, "likes": m.get("likes"), "comments": m.get("comments"),
+                              "x_median": round(v.viral_score, 1), "viral": v.is_viral,
+                              "format": v.format_label, "hook": v.hook_text})
+            return {"posts": posts, "winning_formats": Pipeline.winning_formats(s)}
+
+    @app.post("/topics/{topic_id}/script", dependencies=[Depends(auth)])
+    def write_script(topic_id: int, instruction: str | None = None):
+        try:
+            return pipe().preview_script(topic_id, instruction)
+        except ValueError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.get("/topics/{topic_id}/script", dependencies=[Depends(auth)])
+    def get_script(topic_id: int):
+        with session_scope() as s:
+            t = s.get(Topic, topic_id)
+            if t is None or not (t.evidence or {}).get("draft"):
+                raise HTTPException(404, "no draft yet")
+            return t.evidence["draft"]
 
     @app.post("/content-jobs", dependencies=[Depends(auth)])
     def start_job(body: StartJob):
