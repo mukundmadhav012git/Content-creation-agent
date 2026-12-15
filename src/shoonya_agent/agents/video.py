@@ -61,6 +61,7 @@ def edit(job_id: str, raw_video: str, script: dict, brand: Brand, out_dir: str) 
     colors = brand.brand.get("colors", {})
     font_file = brand.brand.get("font_file")
     font = f"fontfile='{media.ffpath(font_file)}':" if font_file and Path(font_file).exists() else ""
+    p = media.px
     end_card = min(2.5, total * 0.2)
     accent = media.hex_color(colors.get("accent", "#F2A623"))
     label = media.textfile(tmp, "ai.txt", brand.compliance.get("ai_label", "AI-generated"), width=40)
@@ -72,42 +73,43 @@ def edit(job_id: str, raw_video: str, script: dict, brand: Brand, out_dir: str) 
     for i, (a, b, text) in enumerate(_caption_chunks(script, total - end_card)):
         f = media.textfile(tmp, f"cap{i}.txt", text, width=18)
         filters.append(
-            f"drawtext={font}textfile='{media.ffpath(f)}':fontsize=64:fontcolor=white:line_spacing=12:"
-            f"box=1:boxcolor=black@0.55:boxborderw=24:x=(w-text_w)/2:y=h*0.62:enable='between(t,{a},{b})'")
+            f"drawtext={font}textfile='{media.ffpath(f)}':fontsize={p(64)}:fontcolor=white:line_spacing={p(12)}:"
+            f"box=1:boxcolor=black@0.55:boxborderw={p(24)}:x=(w-text_w)/2:y=h*0.62:enable='between(t,{a},{b})'")
     filters += [
-        f"drawtext={font}textfile='{media.ffpath(cta)}':fontsize=70:fontcolor=black:x=(w-text_w)/2:"
+        f"drawtext={font}textfile='{media.ffpath(cta)}':fontsize={p(70)}:fontcolor=black:x=(w-text_w)/2:"
         f"y=(h-text_h)/2:enable='gte(t,{total - end_card:.2f})'",
-        f"drawtext={font}textfile='{media.ffpath(label)}':fontsize=34:fontcolor=white:box=1:boxcolor=black@0.7:"
-        f"boxborderw=12:x=40:y=60",
-        f"drawtext={font}textfile='{media.ffpath(name)}':fontsize=40:fontcolor=white:box=1:boxcolor=black@0.35:"
-        f"boxborderw=10:x=w-text_w-40:y=60",
-        f"drawtext={font}textfile='{media.ffpath(disc)}':fontsize=30:fontcolor=white:box=1:"
-        f"boxcolor=black@0.7:boxborderw=10:x=(w-text_w)/2:y=h-140",
+        f"drawtext={font}textfile='{media.ffpath(label)}':fontsize={p(34)}:fontcolor=white:box=1:boxcolor=black@0.7:"
+        f"boxborderw={p(12)}:x={p(40)}:y={p(60)}",
+        f"drawtext={font}textfile='{media.ffpath(name)}':fontsize={p(40)}:fontcolor=white:box=1:boxcolor=black@0.35:"
+        f"boxborderw={p(10)}:x=w-text_w-{p(40)}:y={p(60)}",
+        f"drawtext={font}textfile='{media.ffpath(disc)}':fontsize={p(30)}:fontcolor=white:box=1:"
+        f"boxcolor=black@0.7:boxborderw={p(10)}:x=(w-text_w)/2:y=h-{p(140)}",
     ]
     final = (out / "final.mp4").as_posix()
-    media.ffmpeg("-i", raw_video, "-vf", ",".join(filters), "-c:v", "libx264", "-preset", "veryfast",
-                 "-pix_fmt", "yuv420p", "-c:a", "aac", "-movflags", "+faststart", final)
+    media.ffmpeg("-i", raw_video, "-vf", ",".join(filters), *media.X264, "-c:a", "aac",
+                 "-movflags", "+faststart", final)
     thumb = make_thumbnail(script.get("hook") or script.get("title", ""), brand, (out / "thumbnail.jpg").as_posix())
     return {"final_video": final, "thumbnail": thumb, "duration": total}
 
 
 def make_thumbnail(headline: str, brand: Brand, path: str) -> str:
+    p = media.px
     colors = brand.brand.get("colors", {})
     img = Image.new("RGB", (media.W, media.H), colors.get("primary", "#1F3A5F"))
     d = ImageDraw.Draw(img)
     font_file = brand.brand.get("font_file")
     try:
-        big = ImageFont.truetype(font_file, 96)
-        small = ImageFont.truetype(font_file, 48)
+        big = ImageFont.truetype(font_file, p(96))
+        small = ImageFont.truetype(font_file, p(48))
     except (OSError, TypeError):
         big = small = ImageFont.load_default()
-    d.rectangle([0, 1380, media.W, 1400], fill=colors.get("accent", "#F2A623"))
-    y = 560
+    d.rectangle([0, p(1380), media.W, p(1400)], fill=colors.get("accent", "#F2A623"))
+    y = p(560)
     for line in textwrap.wrap(headline, width=16)[:6]:
         w = d.textlength(line, font=big)
         d.text(((media.W - w) / 2, y), line, font=big, fill=colors.get("text", "#FFFFFF"))
-        y += 120
-    d.text((60, 1440), brand.name, font=small, fill=colors.get("accent", "#F2A623"))
-    d.text((60, 1520), brand.compliance.get("ai_label", "AI-generated"), font=small, fill="#DDDDDD")
+        y += p(120)
+    d.text((p(60), p(1440)), brand.name, font=small, fill=colors.get("accent", "#F2A623"))
+    d.text((p(60), p(1520)), brand.compliance.get("ai_label", "AI-generated"), font=small, fill="#DDDDDD")
     img.save(path, "JPEG", quality=90)
     return path

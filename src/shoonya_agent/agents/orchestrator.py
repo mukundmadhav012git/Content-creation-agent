@@ -19,7 +19,8 @@ from .research import pillar_gaps
 def plan_day(s: Session, brand: Brand, limit: int | None = None) -> list[int]:
     limit = limit if limit is not None else int(brand.scoring.get("daily_content_jobs", 3))
     today = datetime.now(timezone.utc) - timedelta(hours=24)
-    started = len(s.scalars(select(ContentJob.id).where(ContentJob.created_at >= today)).all())
+    started = len(s.scalars(select(ContentJob.id).where(ContentJob.created_at >= today,
+                                                       ContentJob.status != "failed")).all())
     budget = max(0, limit - started)
     if budget == 0:
         return []
