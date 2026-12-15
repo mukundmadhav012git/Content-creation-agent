@@ -21,6 +21,15 @@ class LLMError(RuntimeError):
     pass
 
 
+def num(value: Any, default: float, lo: float = 0.0, hi: float = 1.0) -> float:
+    """Model output can contain null, strings or out-of-range numbers; coerce to a float in [lo, hi]."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return min(hi, max(lo, v))
+
+
 def parse_json(text: str) -> Any:
     text = text.strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
