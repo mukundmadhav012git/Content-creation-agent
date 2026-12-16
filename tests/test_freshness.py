@@ -234,3 +234,38 @@ def test_the_same_story_from_two_feeds_gets_one_key():
     b = canonical_url("http://livemint.com/markets/story/?id=5&fbclid=xyz")
     assert a == b
     assert strip_html("<p>Nifty &amp; Sensex   fell</p>") == "Nifty & Sensex fell"
+
+
+# ---------------------------------------------------------------- storing what was collected
+def test_many_items_from_one_feed_create_one_source(tmp_path, monkeypatch):
+    """One RSS feed returns twenty items with the same handle; that must not collide."""
+    import os
+
+    os.environ["DATABASE_URL"] = f"sqlite:///{tmp_path}/t.db"
+    from sqlalchemy import select
+
+    from shoonya_agent.agents.research import upsert_item
+    from shoonya_agent.brand import get_brand
+    from shoonya_agent.db import get_engine, init_db, session_scope
+    from shoonya_agent.integrations.base import SocialItem
+    from shoonya_agent.models import RawItem, Source
+
+    get_engine.cache_clear()
+    init_db()
+    brand = get_brand()
+    now = datetime.now(timezone.utc)
+
+    def item(n, ext=None):
+        return SocialItem(platform="news", external_id=ext or f"n{n}", item_type="article",
+                          title=f"Story {n}", author_handle="Economic Times Markets",
+                          published_at=now, metrics={})
+
+    with session_scope() as s:
+        for i in range(20):
+            upsert_item(s, item(i), brand)
+        upsert_item(s, item(0), brand)                 # the same story seen twice in one batch
+    with session_scope() as s:
+        assert len(s.scalars(select(Source)).all()) == 1
+        assert len(s.scalars(select(RawItem)).all()) == 20
+    get_engine.cache_clear()
+    os.environ.pop("DATABASE_URL", None)
