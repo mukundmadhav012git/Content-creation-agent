@@ -68,14 +68,17 @@ def test_scheduler_respects_daily_cap_and_blackout(pipeline, brand):
         t = Topic(title="t", pillar="Education")
         s.add(t)
         s.flush()
-        job = ContentJob(topic_id=t.id)
-        s.add(job)
-        s.flush()
         slots = []
-        for _ in range(3):
+        for _ in range(3):                       # three different videos competing for slots
+            job = ContentJob(topic_id=t.id)
+            s.add(job)
+            s.flush()
             row = approval.create_schedule(s, brand, job, ["instagram"], now)[0]
             s.flush()
             slots.append(row.scheduled_for)
+        # the same job approved twice keeps its slots instead of booking a second post
+        again = approval.create_schedule(s, brand, job, ["instagram"], now)
+        assert [r.scheduled_for for r in again] == [slots[-1]]
     ist = [x.astimezone(timezone(timedelta(hours=5, minutes=30))) for x in slots]
     assert [d.strftime("%d %H:%M") for d in ist] == ["04 09:30", "04 19:30", "06 09:30"]   # cap 2/day, 5th blacked out
 
@@ -118,7 +121,7 @@ def test_messy_llm_output_does_not_crash_ranking(pipeline, monkeypatch):
 
     real = LLM.json
 
-    def messy(self, *, agent, system, prompt, mock, max_tokens=None):
+    def messy(self, *, agent, system, prompt, mock, **kw):
         out = mock()
         if agent == "topic_ranker":
             out[0]["audience_fit"] = None
@@ -185,7 +188,9 @@ def test_real_data_mode_uses_feeds_not_samples(monkeypatch):
     brand = get_brand.__wrapped__() if hasattr(get_brand, "__wrapped__") else get_brand()
     s = Settings(env="local", force_mock=False, real_data=True, youtube_api_key=None)
     research = integrations.research_sources(s, brand)
-    assert [type(r).__name__ for r in research] == ["YouTubeFeedClient"]   # no sample sources at all
+    names = [type(r).__name__ for r in research]
+    assert "YouTubeFeedClient" in names and not any(n.startswith("Mock") for n in names)
+    assert {"RSSSource", "ExchangeSource", "GoogleTrendsSource"} <= set(names)   # keyless feeds are wired in
     comp = integrations.competitor_sources(s, brand)
     assert type(comp["youtube"]).__name__ == "YouTubeFeedClient" and "instagram" not in comp
     assert len(comp["youtube"].channels) >= 10

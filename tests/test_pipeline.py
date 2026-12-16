@@ -24,7 +24,8 @@ def test_research_cycle_ranks_topics_and_blocks_tips(pipeline):
         assert blocked and all(t.compliance_risk == "blocked" for t in blocked)
         assert s.scalars(select(Video).where(Video.is_viral.is_(True))).first() is not None
         best = max((t for t in topics if t.status == "candidate"), key=lambda t: t.score_total)
-        assert set(best.score_breakdown) >= {"velocity", "strategy_fit", "competitor_proof", "risk"}
+        assert set(best.score_breakdown) >= {"momentum", "strategy_fit", "audience_demand", "freshness", "risk"}
+        assert best.why_now and best.publish_window and best.category
         assert best.evidence["top_items"]
         assert s.scalars(select(AgentRun).where(AgentRun.status == "failed")).first() is None
 
@@ -48,7 +49,16 @@ def test_full_content_flow_with_revision_publish_and_analytics(pipeline):
     with pytest.raises(ValueError):
         pipeline.decide(job_id, "approve")                      # no longer waiting
 
-    assert pipeline.publish_due(now=LATER) == {"published": 2, "failed": 0}
+    # Publishing two weeks later. If the script makes a time-sensitive claim it is held back
+    # for a person instead of going out with a stale session behind it; an evergreen one goes.
+    out = pipeline.publish_due(now=LATER)
+    if out.get("held_for_reapproval"):
+        with session_scope() as s:
+            assert s.get(ContentJob, job_id).status == "needs_reapproval"
+        pipeline.decide(job_id, "approve", reviewer="qa")       # a human looked and accepted it
+        out = pipeline.publish_due(now=LATER)
+    assert out["published"] == 2 and out["failed"] == 0
+    assert pipeline.publish_due(now=LATER)["published"] == 0    # nothing is published twice
     res = pipeline.analytics_cycle(now=LATER + timedelta(days=2))
     assert res["collected"] == 2
     with session_scope() as s:
@@ -141,8 +151,8 @@ def test_agent_views_and_script_preview_reused_by_video(pipeline, monkeypatch):
     client.post("/cycles/research")
     research = client.get("/research").json()
     top = research["topics"][0]
-    assert top["region"] and len(top["why"]["factors"]) == 6 and top["why"]["reasons"]
-    assert all(0 <= f["value_pct"] <= 100 for f in top["why"]["factors"])
+    assert top["region"] and len(top["why"]["factors"]) == 7 and top["why"]["reasons"]
+    assert all(f["value_pct"] is None or 0 <= f["value_pct"] <= 100 for f in top["why"]["factors"])
     assert research["blocked"]
     comp = client.get("/competitors").json()
     assert comp["posts"][0]["x_median"] >= comp["posts"][-1]["x_median"] and comp["winning_formats"]
@@ -185,3 +195,29 @@ def test_access_link_overview_evidence_and_budget(pipeline, monkeypatch):
     assert ev["snapshots"] and ev["viral_calc"]["x_median"] is not None
     pipeline.settings.daily_token_budget = 0
     assert client.post("/cycles/research").status_code == 429
+
+
+def test_a_stale_market_claim_is_held_back_before_publishing(pipeline):
+    """A script that says 'aaj' must not go out two weeks later without a person seeing it."""
+    from shoonya_agent.models import PublishedContent
+
+    pipeline.research_cycle()
+    [job_id] = pipeline.plan_and_start(limit=1)
+    with session_scope() as s:
+        job = s.get(ContentJob, job_id)
+        job.script = {**(job.script or {}), "hook": "Aaj Nifty 2% gira",
+                      "sections": [{"label": "hook", "voiceover": "Aaj Nifty 2% gira, 450 points down."}]}
+    pipeline.decide(job_id, "approve", reviewer="qa")
+
+    out = pipeline.publish_due(now=LATER)
+    assert out["published"] == 0 and out["held_for_reapproval"]
+    with session_scope() as s:
+        assert s.get(ContentJob, job_id).status == "needs_reapproval"
+        assert all(r.status == "scheduled" for r in s.scalars(select(PublishedContent)).all())
+
+    pipeline.decide(job_id, "approve", reviewer="head-of-marketing")   # accepted with eyes open
+    with session_scope() as s:
+        job = s.get(ContentJob, job_id)
+        assert job.revalidation["accepted_by"] == "head-of-marketing"
+        assert len(s.scalars(select(PublishedContent)).all()) == 2     # no second set of slots
+    assert pipeline.publish_due(now=LATER)["published"] == 2
