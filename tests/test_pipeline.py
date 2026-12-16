@@ -169,6 +169,10 @@ def test_access_link_overview_evidence_and_budget(pipeline, monkeypatch):
     client = TestClient(create_app(pipeline), base_url="https://testserver")
     assert client.get("/overview").status_code == 401
     assert client.get("/access?key=wrong").status_code == 401
+    pipeline.settings.api_key = "abc+def="
+    assert client.get("/access?key=abc%2Bdef", follow_redirects=False).status_code == 303   # missing '=' is fine
+    assert client.get("/access?key=abc+def=", follow_redirects=False).status_code == 303    # '+' read as space
+    pipeline.settings.api_key = "secret-key"
     r = client.get("/access?key=secret-key", follow_redirects=False)
     assert r.status_code == 303 and "sa_access" in r.headers["set-cookie"]
     client.cookies.set("sa_access", "secret-key")
