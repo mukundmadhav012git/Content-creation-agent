@@ -15,6 +15,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .. import compliance, freshness as fr, scoring
@@ -48,13 +49,29 @@ def compliance_flags(text: str, brand: Brand) -> list[str]:
     return verdict.matched if verdict.risk == "blocked" else []
 
 
+def get_source(s: Session, platform: str, handle: str, source_type: str = "discovered") -> Source:
+    """Find or create the Source row, tolerating a race inside one transaction.
+
+    One RSS feed hands back twenty items with the same handle in a row. Select-then-insert
+    can try the insert twice before the first one is visible, so the insert runs inside a
+    savepoint: if it collides, the row that won is read back and nothing else is lost.
+    """
+    src = s.scalar(select(Source).where(Source.platform == platform, Source.handle == handle))
+    if src is not None:
+        return src
+    try:
+        with s.begin_nested():
+            src = Source(platform=platform, handle=handle, source_type=source_type)
+            s.add(src)
+            s.flush()
+        return src
+    except IntegrityError:
+        return s.scalar(select(Source).where(Source.platform == platform, Source.handle == handle))
+
+
 def upsert_item(s: Session, item: SocialItem, brand: Brand, source_type: str = "discovered") -> RawItem:
-    handle = item.author_handle or item.platform
-    src = s.scalar(select(Source).where(Source.platform == item.platform, Source.handle == handle))
-    if src is None:
-        src = Source(platform=item.platform, handle=handle, source_type=source_type)
-        s.add(src)
-        s.flush()
+    handle = (item.author_handle or item.platform)[:255]
+    src = get_source(s, item.platform, handle, source_type)
     row = s.scalar(select(RawItem).where(RawItem.platform == item.platform, RawItem.external_id == item.external_id))
     now = datetime.now(timezone.utc)
     metrics = {k: v for k, v in item.metrics.items() if v is not None}
@@ -64,10 +81,20 @@ def upsert_item(s: Session, item: SocialItem, brand: Brand, source_type: str = "
     if row is None:
         row = RawItem(platform=item.platform, external_id=item.external_id, item_type=item.item_type, url=item.url,
                       title=item.title, body_text=item.body_text, author_handle=item.author_handle,
-                      published_at=item.published_at, source_id=src.id, metrics=metrics,
+                      published_at=item.published_at, source_id=src.id if src else None, metrics=metrics,
                       compliance_flags=compliance_flags(blob, brand))
         s.add(row)
-        s.flush()
+        try:
+            with s.begin_nested():
+                s.flush()
+        except IntegrityError:          # the same item arrived twice in one batch
+            existing = s.scalar(select(RawItem).where(RawItem.platform == item.platform,
+                                                      RawItem.external_id == item.external_id))
+            if existing is None:
+                raise
+            existing.metrics, existing.last_seen_at = metrics, now
+            s.add(MetricSnapshot(item_id=existing.id, metrics=metrics, captured_at=now))
+            return existing
     else:
         row.metrics, row.last_seen_at = metrics, now
         if item.published_at and not row.published_at:
