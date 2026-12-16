@@ -62,7 +62,7 @@ class YouTubeFeedClient:
     platform = "youtube"
 
     def __init__(self, channels: dict[str, str], research_handles: list[str] | None = None,
-                 gap_sec: float = 0.8, timeout: float = 20, research_days: int = 10):
+                 gap_sec: float = 0.5, timeout: float = 20, research_days: int = 7):
         self.channels = channels                      # handle -> channel id
         self.research_handles = research_handles or []
         self.gap, self.research_days = gap_sec, research_days
@@ -95,10 +95,13 @@ class YouTubeFeedClient:
         log.warning("youtube feed for %s failed (HTTP %s)", handle, r.status_code)
         return []
 
-    def fetch_trending(self, keywords: list[str], limit: int = 60) -> list[SocialItem]:
+    def fetch_trending(self, keywords: list[str], limit: int = 80, per_channel: int = 4) -> list[SocialItem]:
+        """Each channel's best recent videos, so big news channels don't drown out smaller creators."""
         cutoff = datetime.now(timezone.utc) - timedelta(days=self.research_days)
-        items = [i for h in self.research_handles for i in self._feed(h)
-                 if i.published_at and i.published_at >= cutoff]
+        items = []
+        for h in self.research_handles:
+            recent = [i for i in self._feed(h) if i.published_at and i.published_at >= cutoff]
+            items += sorted(recent, key=lambda i: i.metrics.get("views") or 0, reverse=True)[:per_channel]
         return sorted(items, key=lambda i: i.metrics.get("views") or 0, reverse=True)[:limit]
 
     def fetch_recent(self, handle: str, hours: int = 72, limit: int = 20) -> list[SocialItem]:
