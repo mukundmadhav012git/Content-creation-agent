@@ -109,7 +109,7 @@ def test_api_endpoints(pipeline):
 
     client = TestClient(create_app(pipeline))
     assert client.get("/health").json()["llm"] == "mock"
-    assert "Shoonya content agents" in client.get("/").text
+    assert "Shoonya content intelligence" in client.get("/").text
     assert client.post("/cycles/research").status_code == 200
     topics = client.get("/topics").json()
     assert topics
@@ -141,13 +141,16 @@ def test_agent_views_and_script_preview_reused_by_video(pipeline, monkeypatch):
     client.post("/cycles/research")
     research = client.get("/research").json()
     top = research["topics"][0]
-    assert top["region"] and set(top["breakdown"]) >= {"velocity", "competitor_proof"}
+    assert top["region"] and len(top["why"]["factors"]) == 6 and top["why"]["reasons"]
+    assert all(0 <= f["value_pct"] <= 100 for f in top["why"]["factors"])
     assert research["blocked"]
     comp = client.get("/competitors").json()
     assert comp["posts"][0]["x_median"] >= comp["posts"][-1]["x_median"] and comp["winning_formats"]
 
     draft = client.post(f"/topics/{top['id']}/script").json()
     assert draft["hook_options"] and draft["why_viral"] and draft["compliance"]["passed"]
+    parts = {m["from"] for m in draft["inputs"]["mapping"]}
+    assert {"research", "competitor"} <= parts            # both agents feed the script
     assert client.get(f"/topics/{top['id']}/script").json()["title"] == draft["title"]
 
     calls = []
@@ -157,3 +160,24 @@ def test_agent_views_and_script_preview_reused_by_video(pipeline, monkeypatch):
     detail = client.get(f"/content-jobs/{job_id}").json()
     assert detail["status"] == "awaiting_approval" and detail["script"]["hook"] == draft["hook"]
     assert calls == []                                    # video reused the preview: no second script
+
+
+def test_access_link_overview_evidence_and_budget(pipeline, monkeypatch):
+    from shoonya_agent.api import create_app
+
+    pipeline.settings.api_key = "secret-key"
+    client = TestClient(create_app(pipeline), base_url="https://testserver")
+    assert client.get("/overview").status_code == 401
+    assert client.get("/access?key=wrong").status_code == 401
+    r = client.get("/access?key=secret-key", follow_redirects=False)
+    assert r.status_code == 303 and "sa_access" in r.headers["set-cookie"]
+    client.cookies.set("sa_access", "secret-key")
+    assert client.post("/cycles/research").status_code == 200
+    o = client.get("/overview").json()
+    assert o["signals"] > 0 and o["ticker"] and o["sample"] is True
+    post = client.get("/competitors").json()["posts"][0]
+    ev = client.get(f"/evidence/{post['item_id']}").json()
+    assert ev["source"]["live_source"]["name"] == "YouTube Data API v3" or ev["platform"] == "instagram"
+    assert ev["snapshots"] and ev["viral_calc"]["x_median"] is not None
+    pipeline.settings.daily_token_budget = 0
+    assert client.post("/cycles/research").status_code == 429
