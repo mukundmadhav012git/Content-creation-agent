@@ -6,9 +6,8 @@
 |---|---|---|---|
 | YouTube Data API v3 | `YOUTUBE_API_KEY` | competitor videos, views/likes/comments, keyword search, **viewer comments** | 30 days for channel medians, 7 days for research |
 | YouTube channel RSS | none | the same videos minus comments, used if the key is missing | 7 days |
-| NSE archive RSS | none | circulars, results, board meetings, corporate actions, filings | 3 days |
 | SEBI + RBI RSS | none | rule changes and press releases | 14 days |
-| Publisher RSS (ET, Mint, Moneycontrol, Business Standard) | none | what the market is reacting to | 2 days |
+| Publisher RSS (Economic Times ×2, Livemint ×2) | none | what the market is reacting to | 2 days |
 | Google Trends RSS (geo=IN) | none | what India is searching for, filtered to finance | hourly feed |
 | Wikimedia pageviews | none | slow-moving demand for evergreen topics | 30 days vs baseline |
 | Google News RSS | none | broad keyword sweep — **off by default** | 1 day |
@@ -19,8 +18,17 @@ commercial use in any case. Quora has no API. X is pay-per-use. Instagram and Th
 approved Meta app. Google News is implemented but switched off, because its feed terms describe
 personal, non-commercial use — turn on `GOOGLE_NEWS_ENABLED` only after Finvasia's legal view.
 
-NSE's `/api/` JSON endpoints are deliberately not called: they are disallowed in NSE's robots.txt
-and refused from cloud addresses. Only the public RSS archive is read.
+**Blocked from this server, measured not assumed.** Probed from the Render instance in Singapore
+on 16 Dec 2026: all five NSE archive feeds hang until the socket times out, and Moneycontrol and
+Business Standard answer `403 Forbidden` — with a browser user-agent and a 35-second timeout. The
+same URLs load normally from an Indian residential connection, so this is address-based blocking.
+They are kept in the code behind `EXCHANGE_FEEDS_ENABLED=false` and are still probed by
+`/sources/test`, which labels them "blocked for this server's address". Switch them on only if the
+service is ever moved to an Indian connection. No attempt is made to work around the block, and
+NSE's `/api/` JSON is never called: it is disallowed in their robots.txt.
+
+**What this costs.** No live filings, results calendars or board-meeting notices. Those stories
+still arrive through ET and Livemint, a few hours later and already written up.
 
 ## Time awareness
 
