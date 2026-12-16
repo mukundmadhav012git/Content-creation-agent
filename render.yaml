@@ -18,8 +18,16 @@ services:
         value: claude-haiku-5-5
       - key: LLM_MAX_TOKENS
         value: "2500"
-      - key: REAL_DATA            # real YouTube data from public channel feeds; no sample data
+      - key: REAL_DATA            # real platform data only; never sample data
         value: "true"
+      - key: RESEARCH_FEEDS_ENABLED   # keyless RSS: NSE, SEBI, RBI, ET, Mint, Moneycontrol, Google Trends
+        value: "true"
+      - key: YOUTUBE_COMMENTS_ENABLED # audience questions mined from comments on tracked videos
+        value: "true"
+      - key: GOOGLE_NEWS_ENABLED      # off: its feed terms describe personal, non-commercial use
+        value: "false"
+      - key: GEMINI_MODEL
+        value: "gemini-3.5-flash-lite"
       - key: API_KEY
         generateValue: true
       - key: VIDEO_WIDTH          # 720p keeps rendering inside the free plan's 512 MB
@@ -28,6 +36,8 @@ services:
         value: "1280"
       - key: SLACK_APPROVAL_CHANNEL
         value: C0CSVPBEK44
+      - key: GEMINI_API_KEY       # does the high-volume labelling work so Claude credit lasts
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: SLACK_BOT_TOKEN
