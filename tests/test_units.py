@@ -130,3 +130,62 @@ def test_messy_llm_output_does_not_crash_ranking(pipeline, monkeypatch):
     monkeypatch.setattr(LLM, "json", messy)
     pipeline.research_cycle()
     assert pipeline.plan_and_start(limit=1)
+
+
+FEED_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <title>Upstox</title>
+ <entry>
+  <id>yt:video:CrZEF1cQQ4E</id><yt:videoId>CrZEF1cQQ4E</yt:videoId><yt:channelId>UCOBm5PAfMS7wy_WYPvGjSiQ</yt:channelId>
+  <title>Nifty defending 10 EMA | Trade Setup Live | Upstox</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=CrZEF1cQQ4E"/>
+  <author><name>Upstox</name></author>
+  <published>{pub}</published>
+  <media:group><media:description>Daily setup</media:description>
+   <media:community><media:starRating count="50" average="5.00" min="1" max="5"/><media:statistics views="1735"/></media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:AAAAAAAAAAA</id><yt:videoId>AAAAAAAAAAA</yt:videoId>
+  <title>Old video</title><link rel="alternate" href="https://www.youtube.com/shorts/AAAAAAAAAAA"/>
+  <published>2020-01-01T00:00:00+00:00</published>
+  <media:group><media:community><media:statistics views="10"/></media:community></media:group>
+ </entry>
+</feed>"""
+
+
+def test_youtube_feed_parse_and_window(monkeypatch):
+    from datetime import datetime, timezone
+
+    from shoonya_agent.integrations import youtube_feed as yf
+
+    xml = FEED_XML.replace("{pub}", datetime.now(timezone.utc).isoformat())
+    items = yf.parse_feed(xml, "@UpstoxOfficial")
+    assert items[0].metrics == {"views": 1735, "likes": 50, "via": "youtube_feed"}
+    assert items[0].url.endswith("CrZEF1cQQ4E") and items[0].author_handle == "@UpstoxOfficial"
+    assert items[1].item_type == "short"
+
+    class Resp:
+        status_code, text = 200, xml
+
+    client = yf.YouTubeFeedClient({"@UpstoxOfficial": "UCOBm5PAfMS7wy_WYPvGjSiQ"}, ["@UpstoxOfficial"], gap_sec=0)
+    calls = []
+    monkeypatch.setattr(client.http, "get", lambda url, params: calls.append(params) or Resp())
+    recent = client.fetch_recent("@UpstoxOfficial")
+    assert [i.external_id for i in recent] == ["CrZEF1cQQ4E"]          # 2020 video is outside the window
+    assert client.fetch_trending([])[0].external_id == "CrZEF1cQQ4E"
+    assert len(calls) == 1                                               # second read comes from the cache
+
+
+def test_real_data_mode_uses_feeds_not_samples(monkeypatch):
+    from shoonya_agent import integrations
+    from shoonya_agent.brand import get_brand
+    from shoonya_agent.settings import Settings
+
+    brand = get_brand.__wrapped__() if hasattr(get_brand, "__wrapped__") else get_brand()
+    s = Settings(env="local", force_mock=False, real_data=True, youtube_api_key=None)
+    research = integrations.research_sources(s, brand)
+    assert [type(r).__name__ for r in research] == ["YouTubeFeedClient"]   # no sample sources at all
+    comp = integrations.competitor_sources(s, brand)
+    assert type(comp["youtube"]).__name__ == "YouTubeFeedClient" and "instagram" not in comp
+    assert len(comp["youtube"].channels) >= 10
