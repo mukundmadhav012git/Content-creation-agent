@@ -128,7 +128,7 @@ def research_view(s: Session, limit: int = 12) -> dict:
             "blocked": [{"title": b.title, "reason": b.rejection_reason} for b in blocked]}
 
 
-def competitor_view(s: Session, limit: int = 18) -> dict:
+def competitor_view(s: Session, limit: int = 18, names: dict[str, str] | None = None) -> dict:
     vids = s.scalars(select(Video).where(Video.owner_type == "competitor").order_by(Video.viral_score.desc())).all()
     channels: dict[str, dict] = {}
     posts = []
@@ -136,7 +136,8 @@ def competitor_view(s: Session, limit: int = 18) -> dict:
         it = s.get(RawItem, v.item_id)
         m = it.metrics or {}
         key = f"{v.platform}:{v.handle}"
-        ch = channels.setdefault(key, {"handle": v.handle, "platform": v.platform, "followers": v.followers,
+        ch = channels.setdefault(key, {"handle": v.handle, "name": (names or {}).get(v.handle, v.handle),
+                                       "platform": v.platform, "followers": v.followers,
                                        "posts": 0, "views": [], "viral": 0, "last_collected": None,
                                        "sample": is_sample(it)})
         ch["posts"] += 1
@@ -148,7 +149,7 @@ def competitor_view(s: Session, limit: int = 18) -> dict:
             posts.append({"item_id": it.id, "handle": v.handle, "platform": v.platform, "title": it.title,
                           "hook": v.hook_text, "url": it.url, "views": v.views, "likes": m.get("likes"),
                           "comments": m.get("comments"), "shares": m.get("shares"), "followers": v.followers,
-                          "x_median": round(v.viral_score, 1), "viral": v.is_viral, "format": v.format_label,
+                          "x_median": round(v.viral_score, 1), "viral": v.is_viral, "name": (names or {}).get(v.handle, v.handle), "format": v.format_label,
                           "published_at": it.published_at.isoformat() if it.published_at else None,
                           "collected_at": last, "sample": is_sample(it), "source": source_for(it)["name"],
                           "thumb": thumb(it)})

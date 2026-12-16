@@ -157,8 +157,9 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
     def competitors_view(limit: int = 18):
         from .insights import competitor_view
 
+        names = {c.handle: c.name for c in pipe().brand.competitors}
         with session_scope() as s:
-            return competitor_view(s, limit)
+            return competitor_view(s, limit, names)
 
     @app.get("/evidence/{item_id}", dependencies=[Depends(auth)])
     def evidence_view(item_id: int):
