@@ -18,6 +18,8 @@ services:
         value: claude-haiku-5-5
       - key: LLM_MAX_TOKENS
         value: "2500"
+      - key: REAL_DATA            # real YouTube data from public channel feeds; no sample data
+        value: "true"
       - key: API_KEY
         generateValue: true
       - key: VIDEO_WIDTH          # 720p keeps rendering inside the free plan's 512 MB
