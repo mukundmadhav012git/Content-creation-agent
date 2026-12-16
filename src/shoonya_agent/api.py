@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hmac
+
 import json
 import logging
 import threading
@@ -68,12 +70,20 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
     def dashboard():
         return HTMLResponse(DASHBOARD.read_text(encoding="utf-8"))
 
+    def norm(v: str | None) -> str:
+        """Tolerates copy-paste differences: spaces, quotes, a missing trailing '=', '+' read as a space."""
+        return (v or "").strip().strip("'\"").replace(" ", "+").rstrip("=")
+
+    def key_ok(given: str | None) -> bool:
+        key = norm(pipe().settings.api_key)
+        return bool(key) and hmac.compare_digest(norm(given).encode(), key.encode())
+
     def auth(x_api_key: str | None = Header(default=None), sa_access: str | None = Cookie(default=None)) -> None:
         settings = pipe().settings
         key = settings.api_key
         if not key and settings.env != "local":
             raise HTTPException(status_code=503, detail="API_KEY must be set outside local")
-        if key and key not in (x_api_key, sa_access):
+        if key and not (key_ok(x_api_key) or key_ok(sa_access)):
             raise HTTPException(status_code=401, detail="Open the dashboard with your access link")
 
     def budget() -> None:
@@ -88,8 +98,8 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
     @app.get("/access", include_in_schema=False)
     def access(key: str = Query(...)):
         """Shareable link: /access?key=... stores the key in a secure cookie and opens the dashboard."""
-        if key != pipe().settings.api_key:
-            raise HTTPException(401, "This access link is not valid")
+        if not key_ok(key):
+            raise HTTPException(401, "This access link is not valid. Check that the key matches API_KEY in Render.")
         resp = RedirectResponse("/dashboard", status_code=303)
         resp.set_cookie("sa_access", key, max_age=60 * 60 * 24 * 30, httponly=True, secure=True, samesite="lax")
         return resp
