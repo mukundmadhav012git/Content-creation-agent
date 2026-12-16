@@ -140,10 +140,11 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
 
     @app.get("/overview", dependencies=[Depends(auth)])
     def overview_view():
-        from .insights import overview
+        from .insights import connections, overview
 
+        p = pipe()
         with session_scope() as s:
-            return overview(s, pipe().settings.daily_token_budget)
+            return overview(s, p.settings.daily_token_budget, connections(p.research_sources, p.competitor_sources))
 
     @app.get("/research", dependencies=[Depends(auth)])
     def research_view(limit: int = 12):

@@ -134,10 +134,20 @@
   .poster { aspect-ratio: 9 / 13; position:relative; padding:14px; display:flex; flex-direction:column; justify-content:space-between; color:#fff; }
   .poster.youtube { background:linear-gradient(160deg,#2B0B0B,#7A1712 60%,#C0392B); }
   .poster.instagram { background:linear-gradient(160deg,#2A1240,#7B2C8F 55%,#E1306C); }
+  .poster.has-thumb { background-size:cover; background-position:center; }
+  .poster.has-thumb::before { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgba(0,0,0,.15) 0%,rgba(0,0,0,.05) 35%,rgba(0,0,0,.78) 100%); }
+  .poster > * { position:relative; }
+  .conns { max-width:1320px; margin:0 auto; padding:0 28px 14px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .conn { font-size:12.5px; border-radius:20px; padding:3px 10px 3px 8px; display:inline-flex; align-items:center; gap:6px; background:var(--ink2); color:#C9D4E3; }
+  .conn i { width:8px; height:8px; border-radius:50%; background:#5B6B80; }
+  .conn.live i { background:#2BD48A; } .conn.sample i { background:var(--saffron); }
+  .conn b { color:#fff; font-weight:600; }
+  .src a { color:var(--text); text-decoration:none; } .src a:hover { color:var(--blue); text-decoration:underline; }
+  .src img { width:56px; height:32px; object-fit:cover; border-radius:5px; }
   .poster .hk { font:600 17px/1.3 var(--f-display); text-shadow:0 1px 8px rgba(0,0,0,.35); }
   .poster .xb { align-self:flex-start; background:rgba(255,255,255,.92); color:var(--green); border-radius:8px; padding:3px 8px; font:700 13px var(--f-display); }
   .poster .xb.plain { color:var(--slate); }
-  .poster .play { position:absolute; right:14px; top:14px; width:30px; height:30px; border-radius:50%; background:rgba(255,255,255,.22); display:grid; place-items:center; }
+  .poster .play { position:absolute !important; right:14px; top:14px; width:30px; height:30px; border-radius:50%; background:rgba(255,255,255,.22); display:grid; place-items:center; }
   .poster .by { font-size:12.5px; opacity:.92; }
   .metrics { display:flex; gap:14px; padding:10px 14px; font-size:13px; color:var(--text); }
   .metrics span { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
@@ -219,6 +229,7 @@
     </div>
     <div class="kpis" id="kpis"></div>
   </div>
+  <div class="conns" id="conns" aria-label="Data sources"></div>
   <div class="ticker" aria-label="Latest data collected"><div class="track" id="ticker"></div></div>
   <nav class="steps" role="tablist" aria-label="Agent steps">
     <button role="tab" aria-selected="true" data-tab="research"><b>1</b>Research agent</button>
@@ -244,8 +255,8 @@
       <p>Posts are ranked by how far they beat their own channel's usual views, so big and small channels compare fairly. Select any post to see how its numbers were collected.</p></div></div>
     <div id="compNote"></div>
     <div class="how">
-      <div class="h"><b>1</b>Channel list<p>Competitor handles come from the brand config the marketing team approves.</p></div>
-      <div class="h"><b>2</b>Official APIs<p>YouTube Data API and Instagram Graph API return public views, likes and comments.</p></div>
+      <div class="h"><b>1</b>Channel list<p>Broker and demat-account channels (Zerodha, Groww, Angel One, Upstox, Dhan and others) from the brand config.</p></div>
+      <div class="h"><b>2</b>Official YouTube data<p>Each channel's public feed (or the YouTube Data API when its key is set) gives views, likes and the video link.</p></div>
       <div class="h"><b>3</b>Timestamped snapshots<p>Every collection stores the numbers with the time they were read, so growth can be measured.</p></div>
       <div class="h"><b>4</b>Viral test<p>A post counts as viral at 2× its channel's median views or engagement.</p></div>
     </div>
@@ -309,7 +320,9 @@ function tab(name) {
 /* ---------- overview + ticker */
 function renderOverview(o) {
   S.overview = o;
-  document.getElementById("modeLine").textContent = o.sample ? "Live AI on sample social data" : "Live AI on live social data";
+  const liveN = (o.connections || []).filter(c => c.mode === "live").length;
+  document.getElementById("modeLine").textContent = o.sample ? "Live AI on sample social data" : liveN ? "Live AI on real platform data" : "Live AI";
+  document.getElementById("conns").innerHTML = (o.connections || []).map(c => `<span class="conn ${c.mode}" title="${esc(c.label)}"><i></i><b>${esc(pfName(c.platform))}</b> ${esc(c.label)}</span>`).join("");
   const pct = Math.min(100, Math.round(o.tokens_today / o.daily_budget * 100));
   document.getElementById("meter").innerHTML = `AI budget today: <b class="num">${n(o.tokens_today)}</b> of ${n(o.daily_budget)} tokens<i><b style="width:${pct}%"></b></i>`;
   document.getElementById("lead").innerHTML = o.signals ? `The agents read <span class="num">${o.signals}</span> posts across <span class="num">${o.platforms.length}</span> platforms and <span class="num">${o.competitor_posts}</span> competitor videos.`
@@ -364,8 +377,11 @@ function renderDetail() {
       ${w.factors.map(f => `<tr><td>${esc(f.label)}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meterline"><b style="width:${f.value_pct}%;background:${COLORS[f.key]}"></b></div><span class="num">${f.value_pct}%</span></div></td>
         <td class="num">${f.weight_pct}%</td><td class="num"><b>${f.points}</b></td></tr>`).join("")}</table>
     <div class="cols2">
-      <div class="box"><h4>Posts this topic came from</h4>${(t.evidence||[]).map(e => `<div class="src">${pf(e.platform)}<span>${esc((e.title||"").slice(0,90))}</span>
-          <span class="num muted">${n((e.metrics||{}).views || (e.metrics||{}).upvotes || (e.metrics||{}).search_volume || (e.metrics||{}).likes)}</span></div>`).join("") || '<span class="muted">–</span>'}
+      <div class="box"><h4>Posts this topic came from</h4>${(t.evidence||[]).map(e => { const vid = !e.sample && e.platform === "youtube" && e.url ? (e.url.match(/(?:v=|shorts\/)([\w-]{11})/) || [])[1] : null;
+          const label = esc((e.title||"").slice(0,90)) + (e.author ? `<div class="muted" style="font-size:12px">${esc(e.author)}</div>` : "");
+          return `<div class="src">${vid ? `<img src="https://i.ytimg.com/vi/${vid}/mqdefault.jpg" alt="" loading="lazy">` : pf(e.platform)}
+          <span>${e.url && !e.sample ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${label}</a>` : label}</span>
+          <span class="num muted">${n((e.metrics||{}).views || (e.metrics||{}).upvotes || (e.metrics||{}).search_volume || (e.metrics||{}).likes)}</span></div>`; }).join("") || '<span class="muted">–</span>'}
         <div class="muted" style="margin-top:6px">Momentum: about ${n(tr.velocity_per_hour)} engagements per hour across ${tr.items || 0} posts.</div></div>
       <div class="box"><h4>What people are asking</h4>${(t.questions||[]).map(q => `<div class="q">${esc(q)}</div>`).join("") || '<span class="muted">No direct questions found.</span>'}</div>
     </div>
@@ -385,21 +401,21 @@ async function runResearch(btn) {
 function renderComp(c) {
   S.comp = c;
   document.getElementById("compNote").innerHTML = c.sample ? `<div class="notice warn">These competitor numbers are sample data from the test setup. The collection, snapshots and viral test are the real pipeline; add the YouTube and Instagram API keys and the same screen fills with live figures from the official APIs.</div>`
-    : `<div class="notice">Live figures from the official platform APIs. Select any post to see the raw record.</div>`;
+    : `<div class="notice">Real figures read from each channel's public YouTube data. Every tile links to the actual video; select one to see when and how its numbers were collected.</div>`;
   document.getElementById("fmts").innerHTML = c.winning_formats.map(f => `<div class="fmt"><b>${esc(f.format)}</b><span class="num">${f.x_median}×</span>
      <div class="muted">${pfName(f.platform)}: "${esc((f.example_hook||"").slice(0,60))}"</div></div>`).join("") || '<span class="muted">None yet.</span>';
   document.getElementById("chans").innerHTML = c.channels.map(ch => `<div class="card chan"><div class="top">
       <div class="avatar" style="background:${ch.platform === "youtube" ? "var(--yt)" : "var(--ig)"}">${esc(ch.handle.replace(/^@/, "").slice(0,1).toUpperCase())}</div>
-      <div><h4>${esc(ch.handle)}</h4>${pf(ch.platform)}</div></div>
-      <div class="grid3"><div><span>Followers</span><b class="num">${n(ch.followers)}</b></div><div><span>Usual views</span><b class="num">${n(ch.usual_views)}</b></div>
+      <div><h4>${ch.platform === "youtube" && !ch.sample ? `<a href="https://www.youtube.com/${esc(ch.handle)}" target="_blank" rel="noopener" style="color:inherit">${esc(ch.handle)}</a>` : esc(ch.handle)}</h4>${pf(ch.platform)}</div></div>
+      <div class="grid3"><div><span>${ch.followers == null ? "Videos read" : "Followers"}</span><b class="num">${ch.followers == null ? ch.posts : n(ch.followers)}</b></div><div><span>Usual views</span><b class="num">${n(ch.usual_views)}</b></div>
         <div><span>Viral posts</span><b class="num">${ch.viral}/${ch.posts}</b></div></div>
       <div class="muted" style="margin-top:8px">Viral above ${n(ch.viral_threshold)}. Collected ${ago(ch.last_collected)}.</div></div>`).join("");
   document.getElementById("feed").innerHTML = c.posts.map(p => `<button class="tile" onclick="openEvidence(${p.item_id})" aria-label="How this post's numbers were collected">
-      <div class="poster ${esc(p.platform)}"><span class="play">${ICON.play}</span>
+      <div class="poster ${esc(p.platform)} ${p.thumb ? "has-thumb" : ""}" ${p.thumb ? `style="background-image:url('${esc(p.thumb)}')"` : ""}><span class="play">${ICON.play}</span>
         <span class="xb ${p.viral ? "" : "plain"}">${p.x_median}× usual</span>
         <div class="hk">${esc(p.hook || p.title)}</div>
         <div class="by">${esc(p.handle)}</div></div>
-      <div class="metrics"><span>${ICON.eye}${n(p.views)}</span><span>${ICON.heart}${n(p.likes)}</span><span>${ICON.chat}${n(p.comments)}</span></div>
+      <div class="metrics"><span>${ICON.eye}${n(p.views)}</span><span>${ICON.heart}${n(p.likes)}</span>${p.comments != null ? `<span>${ICON.chat}${n(p.comments)}</span>` : ""}</div>
       <div class="foot">${pfName(p.platform)}${p.format ? ", " + esc(p.format) : ""}. Collected ${ago(p.collected_at)}.</div></button>`).join("") || '<div class="empty">No competitor data yet.</div>';
 }
 function spark(snaps) {
@@ -414,7 +430,7 @@ async function openEvidence(id) {
   document.getElementById("drawer").innerHTML = `
     <button class="sm" onclick="closeDrawer()">Close</button>
     <div style="margin-top:14px">${pf(e.platform)}</div><h3>${esc(e.title)}</h3><div class="muted">${esc(e.author || "")}</div>
-    <div class="metrics" style="padding:12px 0 0"><span>${ICON.eye}${n(m.views)} views</span><span>${ICON.heart}${n(m.likes)} likes</span><span>${ICON.chat}${n(m.comments)} comments</span></div>
+    <div class="metrics" style="padding:12px 0 0"><span>${ICON.eye}${n(m.views)} views</span><span>${ICON.heart}${n(m.likes)} likes</span>${m.comments != null ? `<span>${ICON.chat}${n(m.comments)} comments</span>` : ""}</div>
     <div class="notice ${s.mode === "sample" ? "warn" : ""}" style="margin-top:14px">${s.mode === "sample"
       ? `Sample record from the test setup. In live mode this exact record comes from <b>${esc(s.live_source.name)}</b> (${esc(s.live_source.endpoint)}).`
       : `Collected from <b>${esc(s.name)}</b>, ${esc(s.endpoint)}.`}</div>

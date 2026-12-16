@@ -27,6 +27,7 @@ class Competitor(BaseModel):
     platform: str
     handle: str
     tier: str = "core"
+    channel_id: str | None = None      # YouTube channel id (UC...), used by the public feed
 
 
 class PlatformPosting(BaseModel):
@@ -43,6 +44,8 @@ class Brand(BaseModel):
     product_facts: dict[str, Any] = Field(default_factory=dict)
     campaigns: list[dict[str, Any]] = Field(default_factory=list)
     competitors: list[Competitor] = Field(default_factory=list)
+    research_channels: list[Competitor] = Field(default_factory=list)   # stock-market creators the researcher reads
+    own_channels: list[Competitor] = Field(default_factory=list)
     keywords: dict[str, list[str]] = Field(default_factory=dict)
     restricted_sources: list[str] = Field(default_factory=list)
     compliance: dict[str, Any]

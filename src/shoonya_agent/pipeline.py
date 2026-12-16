@@ -67,7 +67,7 @@ class Pipeline:
         init_db()
         self.llm = LLM(self.settings)
         self.research_sources = integrations.research_sources(self.settings, self.brand)
-        self.competitor_sources = integrations.competitor_sources(self.settings)
+        self.competitor_sources = integrations.competitor_sources(self.settings, self.brand)
         self.publishers = integrations.publishers(self.settings, self.brand)
         self.avatar = integrations.avatar_vendor(self.settings, self.brand)
         self.notifier = integrations.notifier(self.settings)

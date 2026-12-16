@@ -19,6 +19,11 @@ SOURCES = {
     "youtube": {"name": "YouTube Data API v3", "endpoint": "videos.list (part=statistics,snippet) + channels.list",
                 "fields": ["statistics.viewCount", "statistics.likeCount", "statistics.commentCount",
                            "channel statistics.subscriberCount"]},
+    "youtube_feed": {"name": "YouTube public channel feed",
+                     "endpoint": "youtube.com/feeds/videos.xml?channel_id={channel}",
+                     "fields": ["media:statistics views", "media:starRating count (likes)", "published", "link"],
+                     "note": "Official public feed of a channel's latest 15 uploads. It has no comment or subscriber "
+                             "counts; adding a YouTube Data API key adds those and keyword search."},
     "instagram": {"name": "Instagram Graph API", "endpoint": "Business Discovery / hashtag top_media",
                   "fields": ["like_count", "comments_count", "followers_count", "timestamp", "permalink"],
                   "note": "Instagram does not expose view counts for other accounts; virality uses engagement."},
@@ -38,7 +43,15 @@ def source_for(item: RawItem) -> dict:
         return {"mode": "sample", "name": "Sample data generator",
                 "endpoint": f"mock adapter for {item.platform}",
                 "live_source": live, "note": f"Switches to {live['name']} automatically once its API key is set."}
-    return {"mode": "live", **live}
+    via = (item.metrics or {}).get("via")
+    return {"mode": "live", **SOURCES.get(via, live)} if via else {"mode": "live", **live}
+
+
+def thumb(item: RawItem) -> str | None:
+    """Real YouTube thumbnail for real videos; none for sample data."""
+    if item.platform == "youtube" and not is_sample(item) and item.external_id:
+        return f"https://i.ytimg.com/vi/{item.external_id}/hqdefault.jpg"
+    return None
 
 
 def _pct(v: float) -> int:
@@ -137,7 +150,8 @@ def competitor_view(s: Session, limit: int = 18) -> dict:
                           "comments": m.get("comments"), "shares": m.get("shares"), "followers": v.followers,
                           "x_median": round(v.viral_score, 1), "viral": v.is_viral, "format": v.format_label,
                           "published_at": it.published_at.isoformat() if it.published_at else None,
-                          "collected_at": last, "sample": is_sample(it), "source": source_for(it)["name"]})
+                          "collected_at": last, "sample": is_sample(it), "source": source_for(it)["name"],
+                          "thumb": thumb(it)})
     chans = []
     for ch in channels.values():
         vs = sorted(ch.pop("views"))
@@ -170,7 +184,7 @@ def evidence(s: Session, item_id: int) -> dict | None:
     }
 
 
-def overview(s: Session, daily_budget: int) -> dict:
+def overview(s: Session, daily_budget: int, connections: list[dict] | None = None) -> dict:
     today = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
     items = s.scalars(select(RawItem)).all()
     comp_ids = set(s.scalars(select(Video.item_id)).all())
@@ -197,4 +211,25 @@ def overview(s: Session, daily_budget: int) -> dict:
         "last_research": last.isoformat() if last else None,
         "sample": any(is_sample(i) for i in items),
         "tokens_today": int(tokens or 0), "daily_budget": daily_budget, "ticker": ticker,
+        "connections": connections or [],
     }
+
+
+def connections(research_sources, competitor_sources) -> list[dict]:
+    """What each platform is reading right now, so the dashboard never overstates what is real."""
+    def mode(src) -> tuple[str, str]:
+        name = type(src).__name__
+        if name.startswith("Mock"):
+            return "sample", "Sample data"
+        if name == "YouTubeFeedClient":
+            return "live", "Public channel feeds (no key)"
+        return "live", SOURCES.get(src.platform, {}).get("name", name)
+
+    out = []
+    for platform in ["youtube", "instagram", "reddit", "x", "google"]:
+        r = next((x for x in research_sources if x.platform == platform), None)
+        c = competitor_sources.get(platform)
+        src = r or c
+        m, label = mode(src) if src else ("off", "Not connected")
+        out.append({"platform": platform, "mode": m, "label": label})
+    return out
