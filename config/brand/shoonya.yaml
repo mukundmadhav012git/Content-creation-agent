@@ -65,10 +65,26 @@ product_facts:                   # TODO(product): only claims listed here may be
 
 campaigns: []                    # TODO(marketing): [{name, start, end, priority 1-5, keywords: [..]}]
 
-competitors:                     # TODO(marketing): real handles and tiers
-  - {name: Competitor A, platform: youtube, handle: "@competitor_a", tier: core}
-  - {name: Competitor B, platform: instagram, handle: competitor_b, tier: core}
-  - {name: Competitor C, platform: youtube, handle: "@competitor_c", tier: watch}
+competitors:                     # brokers / demat-account firms on YouTube (channel ids checked 2026-12-16)
+  - {name: Zerodha, platform: youtube, handle: "@zerodhaonline", channel_id: UC59YUBhNLMkS2Q8NBWBGHAA, tier: broker}
+  - {name: Groww, platform: youtube, handle: "@Groww", channel_id: UCw5TLrz3qADabwezTEcOmgQ, tier: broker}
+  - {name: Angel One, platform: youtube, handle: "@angelone", channel_id: UCHzAyAwFbp2KVwvZ_fJuH0Q, tier: broker}
+  - {name: Upstox, platform: youtube, handle: "@UpstoxOfficial", channel_id: UCOBm5PAfMS7wy_WYPvGjSiQ, tier: broker}
+  - {name: Dhan, platform: youtube, handle: "@DhanHQ", channel_id: UCEzHCpvFWoF85UabbzKTkOQ, tier: broker}
+  - {name: ICICI Direct, platform: youtube, handle: "@ICICIdirectOfficial", channel_id: UCS60mGL4Gj-reXpogjGqt2w, tier: broker}
+  - {name: 5paisa, platform: youtube, handle: "@5paisa", channel_id: UCXcPmSjgThvZ5U69Z3B8tlQ, tier: broker}
+
+research_channels:               # stock-market creators whose latest videos feed the researcher
+  - {name: CA Rachana Ranade, platform: youtube, handle: "@CARachanaRanade", channel_id: UCe3qdG0A_gr-sEdat5y2twQ, tier: creator}
+  - {name: Pranjal Kamra, platform: youtube, handle: "@PranjalKamra", channel_id: UCwAdQUuPT6laN-AQR17fe1g, tier: creator}
+  - {name: Finance With Sharan, platform: youtube, handle: "@financewithsharan", channel_id: UCwVEhEzsjLym_u1he4XWFkg, tier: creator}
+  - {name: warikoo, platform: youtube, handle: "@warikoo", channel_id: UCRzYN32xtBf3Yxsx5BvJWJw, tier: creator}
+  - {name: Labour Law Advisor, platform: youtube, handle: "@LabourLawAdvisor", channel_id: UCVOTBwF0vnSxMRIbfSE_K_g, tier: creator}
+  - {name: Asset Yogi, platform: youtube, handle: "@AssetYogi", channel_id: UCsNxHPbaCWL1tKw2hxGQD6g, tier: creator}
+  - {name: Shashank Udupa, platform: youtube, handle: "@ShashankUdupa", channel_id: UCwGvwjp7XditmiT07qnivog, tier: creator}
+
+own_channels:                    # Shoonya's own accounts (for comparison later)
+  - {name: Shoonya by Finvasia, platform: youtube, handle: "@ShoonyabyFinvasia", channel_id: UCp9sHNfvlOP6kZNKAErHowg, tier: own}
 
 keywords:
   seeds: [stock market, nifty, sensex, ipo, f&o, options trading, stop loss, demat account, sip, budget]
