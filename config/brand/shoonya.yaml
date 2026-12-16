@@ -65,23 +65,77 @@ product_facts:                   # TODO(product): only claims listed here may be
 
 campaigns: []                    # TODO(marketing): [{name, start, end, priority 1-5, keywords: [..]}]
 
-competitors:                     # brokers / demat-account firms on YouTube (channel ids checked 2026-12-16)
-  - {name: Zerodha, platform: youtube, handle: "@zerodhaonline", channel_id: UC59YUBhNLMkS2Q8NBWBGHAA, tier: broker}
-  - {name: Groww, platform: youtube, handle: "@Groww", channel_id: UCw5TLrz3qADabwezTEcOmgQ, tier: broker}
-  - {name: Angel One, platform: youtube, handle: "@angelone", channel_id: UCHzAyAwFbp2KVwvZ_fJuH0Q, tier: broker}
-  - {name: Upstox, platform: youtube, handle: "@UpstoxOfficial", channel_id: UCOBm5PAfMS7wy_WYPvGjSiQ, tier: broker}
-  - {name: Dhan, platform: youtube, handle: "@DhanHQ", channel_id: UCEzHCpvFWoF85UabbzKTkOQ, tier: broker}
-  - {name: ICICI Direct, platform: youtube, handle: "@ICICIdirectOfficial", channel_id: UCS60mGL4Gj-reXpogjGqt2w, tier: broker}
-  - {name: 5paisa, platform: youtube, handle: "@5paisa", channel_id: UCXcPmSjgThvZ5U69Z3B8tlQ, tier: broker}
+competitors:                     # brokers / demat-account firms, ranked by NSE active clients (Mar 2026); YouTube channel ids checked 2026-12-16
+                                 # not tracked yet: Mirae Asset Capital Markets (mStock) - no official YouTube channel found
+  - {name: "Groww", platform: youtube, handle: "@Groww", channel_id: UCw5TLrz3qADabwezTEcOmgQ, tier: broker}
+  - {name: "Zerodha", platform: youtube, handle: "@zerodhaonline", channel_id: UC59YUBhNLMkS2Q8NBWBGHAA, tier: broker}
+  - {name: "Angel One", platform: youtube, handle: "@angelone", channel_id: UCHzAyAwFbp2KVwvZ_fJuH0Q, tier: broker}
+  - {name: "ICICI Direct (ICICI Securities)", platform: youtube, handle: "@ICICIDirectOfficial", channel_id: UCS60mGL4Gj-reXpogjGqt2w, tier: broker}
+  - {name: "Upstox", platform: youtube, handle: "@UpstoxOfficial", channel_id: UCOBm5PAfMS7wy_WYPvGjSiQ, tier: broker}
+  - {name: "HDFC Securities", platform: youtube, handle: "@HDFCsecuritiesofficial", channel_id: UCPicfXzzaSQ0S97WDSbNPcA, tier: broker}
+  - {name: "Kotak Neo (Kotak Securities)", platform: youtube, handle: "@kotakneo", channel_id: UCw_Ou1dfOjPVGNppYGcO9rg, tier: broker}
+  - {name: "SBI Securities", platform: youtube, handle: "@_sbisecurities", channel_id: UCpAG_iCjKJ8BK8YHgn9cxCQ, tier: broker}
+  - {name: "Dhan (Raise Securities)", platform: youtube, handle: "@DhanHQ", channel_id: UCEzHCpvFWoF85UabbzKTkOQ, tier: broker}
+  - {name: "Markets by Motilal Oswal", platform: youtube, handle: "@MarketsByMO", channel_id: UC778wwvO-duKZVKCuYRWhUA, tier: broker}
+  - {name: "Paytm Money", platform: youtube, handle: "@PaytmMoneyIndia", channel_id: UC_6eudzCLEp7VjjD6X1AO3Q, tier: broker}
+  - {name: "INDmoney (Indstocks)", platform: youtube, handle: "@INDmoney", channel_id: UCm7xZ9sbqhuARuDDcckh8Jg, tier: broker}
+  - {name: "Mirae Asset Sharekhan", platform: youtube, handle: "@MiraeAssetSharekhan", channel_id: UC40nk9kM2Ue8XQ9LsHQlKPA, tier: broker}
+  - {name: "Axis Direct (Axis Securities)", platform: youtube, handle: "@Axis_Direct", channel_id: UCPwEOTOVwgh30aWoNoLIqFg, tier: broker}
+  - {name: "IIFL Capital", platform: youtube, handle: "@IIFLCapital", channel_id: UCCn29FCXjU88N4B3Kq3kR4w, tier: broker}
+  - {name: "5paisa", platform: youtube, handle: "@5paisa", channel_id: UCXcPmSjgThvZ5U69Z3B8tlQ, tier: broker}
+  - {name: "Choice", platform: youtube, handle: "@ChoiceHQ", channel_id: UCc80E5Lm0m3roPAQd9ha5pA, tier: broker}
+  - {name: "PhonePe Invest (PhonePe Wealth)", platform: youtube, handle: "@PhonePeInvestApp", channel_id: UC7lgzuUr_2Cl4k2AznoUXug, tier: broker}
+  - {name: "Geojit", platform: youtube, handle: "@GeojitSpotlight", channel_id: UC0Xs2Fmbt41aG4mJWG7fBWA, tier: broker}
+  - {name: "FYERS", platform: youtube, handle: "@FYERS-Platforms", channel_id: UCCOTK4jjJp97YUFfPzKAfbA, tier: broker}
+  - {name: "SMC Global", platform: youtube, handle: "@SMCglobalofficial", channel_id: UCtTtROdCOaJlTmxuPK-gSsg, tier: broker}
+  - {name: "SAHI (Aaritya Broking)", platform: youtube, handle: "@Sahi_HQ", channel_id: UCnXgTaubYLjp6q_ZDy4LyJg, tier: broker}
+  - {name: "JM Financial Services", platform: youtube, handle: "@jmfinancialservicesltd", channel_id: UC8CIbbmpws-bN9OmW7RPcOQ, tier: broker}
+  - {name: "Ventura", platform: youtube, handle: "@VenturaUpdates", channel_id: UC_cqLWN4uMEOAHbocqFI63w, tier: broker}
+  - {name: "Alice Blue", platform: youtube, handle: "@AliceBlueHQ", channel_id: UCrAM1_NV3j5_l8VoukiXv2g, tier: broker}
+  - {name: "YES Securities", platform: youtube, handle: "@YESSecurities1", channel_id: UCPvbY1DDZsFdDl_W7odTAJQ, tier: broker}
+  - {name: "Tradebulls", platform: youtube, handle: "@TradebullsSecurities", channel_id: UCCewKkkthiTouSEgyUJ0n5w, tier: broker}
+  - {name: "StockHolding Services", platform: youtube, handle: "@stockholdingserviceslimite6512", channel_id: UCMkUi7tD4G7i8JvTFjj6z4g, tier: broker}
+  - {name: "NJ Wealth (NJ India Invest)", platform: youtube, handle: "@NJWealth0155", channel_id: UC6VTRoVrCX4knTTZS3L4PKw, tier: broker}
+  - {name: "Aditya Birla Money", platform: youtube, handle: "@AdityaBirlaMoneyLimited", channel_id: UCfpqXaSMO2uNQbrQ8iL2iaQ, tier: broker}
+  - {name: "Stoxkart (Moneywise Finvest)", platform: youtube, handle: "@StoxkartDaily", channel_id: UCJ1OPh5bQRbY1qSrv-daONw, tier: broker}
+  - {name: "Bajaj Broking", platform: youtube, handle: "@BajajBroking", channel_id: UCAQHuC1a1zjrEUT6Jm4gT_g, tier: broker}
+  - {name: "Master Trust (Master Capital)", platform: youtube, handle: "@mastertrustltd", channel_id: UCgb18UF8PQhZTRny6XzhyKQ, tier: broker}
+  - {name: "IDBI Capital", platform: youtube, handle: "@IDBIdirect_official", channel_id: UCvaMp3pA5mwXLswcI87PiGw, tier: broker}
+  - {name: "Jhaveri Securities", platform: youtube, handle: "@jhaverisecuritiesltd", channel_id: UCM-n2-WcLFU8wTAyyN2Zuvw, tier: broker}
+  - {name: "Lemonn (Nu Investors)", platform: youtube, handle: "@LemonnHQ", channel_id: UCS_V5I7u0rlYwDqhbXAqKZg, tier: broker}
+  - {name: "Globe Capital Market", platform: youtube, handle: "@globecapitalmarket", channel_id: UCCkg-zVzp6w8b8eTnMBaVTg, tier: broker}
+  - {name: "Bonanza Wealth", platform: youtube, handle: "@BonanzaWealth", channel_id: UCB8sh0L0Eu1lz8U81hePdCg, tier: broker}
+  - {name: "Swastika Investmart", platform: youtube, handle: "@SwastikaInvestmartin", channel_id: UC2LDf5RgJN3HWat4l1x4EvA, tier: broker}
+  - {name: "ArihantPlus (Arihant Capital)", platform: youtube, handle: "@arihant_plus", channel_id: UCrPcG3wkHygflvEIMcb_I3Q, tier: broker}
+  - {name: "Samco Securities", platform: youtube, handle: "@SAMCOSecuritiesIndia", channel_id: UC7fF2yVUbUIpPghpkbmfGPw, tier: broker}
+  - {name: "Integrated Enterprises", platform: youtube, handle: "@integratedenterprises2653", channel_id: UCNrVFAzzO5lr_3clTi35Adg, tier: broker}
 
-research_channels:               # stock-market creators whose latest videos feed the researcher
-  - {name: CA Rachana Ranade, platform: youtube, handle: "@CARachanaRanade", channel_id: UCe3qdG0A_gr-sEdat5y2twQ, tier: creator}
-  - {name: Pranjal Kamra, platform: youtube, handle: "@PranjalKamra", channel_id: UCwAdQUuPT6laN-AQR17fe1g, tier: creator}
-  - {name: Finance With Sharan, platform: youtube, handle: "@financewithsharan", channel_id: UCwVEhEzsjLym_u1he4XWFkg, tier: creator}
-  - {name: warikoo, platform: youtube, handle: "@warikoo", channel_id: UCRzYN32xtBf3Yxsx5BvJWJw, tier: creator}
-  - {name: Labour Law Advisor, platform: youtube, handle: "@LabourLawAdvisor", channel_id: UCVOTBwF0vnSxMRIbfSE_K_g, tier: creator}
-  - {name: Asset Yogi, platform: youtube, handle: "@AssetYogi", channel_id: UCsNxHPbaCWL1tKw2hxGQD6g, tier: creator}
-  - {name: Shashank Udupa, platform: youtube, handle: "@ShashankUdupa", channel_id: UCwGvwjp7XditmiT07qnivog, tier: creator}
+research_channels:               # market news channels and stock-market creators whose latest videos feed the researcher
+  - {name: "CNBC-TV18", platform: youtube, handle: "@CNBC-TV18", channel_id: UCmRbHAgG2k2vDUvb3xsEunQ, tier: news}
+  - {name: "CNBC Awaaz", platform: youtube, handle: "@cnbcawaaz", channel_id: UCQIycDaLsBpMKjOCeaKUYVg, tier: news}
+  - {name: "Zee Business", platform: youtube, handle: "@ZeeBusiness", channel_id: UCkXopQ3ubd-rnXnStZqCl2w, tier: news}
+  - {name: "ET Now", platform: youtube, handle: "@ETNow", channel_id: UCI_mwTKUhicNzFrhm33MzBQ, tier: news}
+  - {name: "Moneycontrol", platform: youtube, handle: "@moneycontrol", channel_id: UChftTVI0QJmyXkajQYt2tiQ, tier: news}
+  - {name: "NDTV Profit", platform: youtube, handle: "@NDTVProfitIndia", channel_id: UC3uJIdRFTGgLWrUziaHbzrg, tier: news}
+  - {name: "Business Standard", platform: youtube, handle: "@businessstandard", channel_id: UCQsob4fGjHWhYHW0OLb6rew, tier: news}
+  - {name: "Pushkar Raj Thakur", platform: youtube, handle: "@PushkarRajThakurOfficial", channel_id: UCEAAzv2OBqxsSczKJ2QZyGQ, tier: creator}
+  - {name: "Neeraj Joshi", platform: youtube, handle: "@Neerajjoshi", channel_id: UCfYHvYyFICHwHVO9lHwmiig, tier: creator}
+  - {name: "Anant Ladha", platform: youtube, handle: "@anantladhaofficial", channel_id: UCWHCXSKASuSzao_pplQ7SPw, tier: creator}
+  - {name: "Akshat Shrivastava", platform: youtube, handle: "@AkshatZayn", channel_id: UCqW8jxh4tH1Z1sWPbkGWL4g, tier: creator}
+  - {name: "Power of Stocks", platform: youtube, handle: "@POWEROFSTOCKSBySubasish", channel_id: UCE5wDMNEZElnuRDk6TDPOYg, tier: creator}
+  - {name: "Sunil Minglani", platform: youtube, handle: "@SunilMinglani", channel_id: UCS8WLwuVszq1g2oeBzboUmQ, tier: creator}
+  - {name: "Vivek Bajaj", platform: youtube, handle: "@VivekBajaj", channel_id: UCBnG19e3YPT3OTMY7uFfu7A, tier: creator}
+  - {name: "Yadnya Investment Academy", platform: youtube, handle: "@InvestYadnya", channel_id: UCPohbSYq4IXhv0yxiy-sT4g, tier: creator}
+  - {name: "Basant Maheshwari", platform: youtube, handle: "@bmtheequitydesk", channel_id: UCqvuLvdIkUjAtSFrKw5LhXg, tier: creator}
+  - {name: "Market Gurukul", platform: youtube, handle: "@MarketGurukul1", channel_id: UC6ZkHcW5QQubZ-Q6XYINE3Q, tier: creator}
+  - {name: "Shankar Nath", platform: youtube, handle: "@shankarnath", channel_id: UCtnItzU7q_bA1eoEBjqcVrw, tier: creator}
+  - {name: "CA Rachana Ranade", platform: youtube, handle: "@CARachanaRanade", channel_id: UCe3qdG0A_gr-sEdat5y2twQ, tier: creator}
+  - {name: "Pranjal Kamra", platform: youtube, handle: "@PranjalKamra", channel_id: UCwAdQUuPT6laN-AQR17fe1g, tier: creator}
+  - {name: "Finance With Sharan", platform: youtube, handle: "@financewithsharan", channel_id: UCwVEhEzsjLym_u1he4XWFkg, tier: creator}
+  - {name: "warikoo", platform: youtube, handle: "@warikoo", channel_id: UCRzYN32xtBf3Yxsx5BvJWJw, tier: creator}
+  - {name: "Labour Law Advisor", platform: youtube, handle: "@LabourLawAdvisor", channel_id: UCVOTBwF0vnSxMRIbfSE_K_g, tier: creator}
+  - {name: "Asset Yogi", platform: youtube, handle: "@AssetYogi", channel_id: UCsNxHPbaCWL1tKw2hxGQD6g, tier: creator}
+  - {name: "Shashank Udupa", platform: youtube, handle: "@ShashankUdupa", channel_id: UCwGvwjp7XditmiT07qnivog, tier: creator}
 
 own_channels:                    # Shoonya's own accounts (for comparison later)
   - {name: Shoonya by Finvasia, platform: youtube, handle: "@ShoonyabyFinvasia", channel_id: UCp9sHNfvlOP6kZNKAErHowg, tier: own}
