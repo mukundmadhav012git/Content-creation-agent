@@ -190,7 +190,12 @@ def test_real_data_mode_uses_feeds_not_samples(monkeypatch):
     research = integrations.research_sources(s, brand)
     names = [type(r).__name__ for r in research]
     assert "YouTubeFeedClient" in names and not any(n.startswith("Mock") for n in names)
-    assert {"RSSSource", "ExchangeSource", "GoogleTrendsSource"} <= set(names)   # keyless feeds are wired in
+    assert {"RSSSource", "GoogleTrendsSource", "WikipediaDemandSource"} <= set(names)  # keyless feeds are wired in
+    # NSE and the publishers that refuse cloud addresses stay out unless explicitly switched on
+    assert "ExchangeSource" not in names
+    on = integrations.research_sources(
+        Settings(env="local", force_mock=False, real_data=True, exchange_feeds_enabled=True), brand)
+    assert "ExchangeSource" in [type(r).__name__ for r in on]
     comp = integrations.competitor_sources(s, brand)
     assert type(comp["youtube"]).__name__ == "YouTubeFeedClient" and "instagram" not in comp
     assert len(comp["youtube"].channels) >= 10
