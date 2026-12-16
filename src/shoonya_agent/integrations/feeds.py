@@ -36,7 +36,9 @@ from .base import SocialItem
 
 log = logging.getLogger(__name__)
 
-UA = ("ShoonyaContentAgent/1.2 (+https://shoonya-content-agent.onrender.com; "
+# Several publishers' firewalls reject any User-Agent that does not look like a browser,
+# so the string starts with the conventional prefix and then says plainly who we are.
+UA = ("Mozilla/5.0 (compatible; ShoonyaContentAgent/1.3; +https://shoonya-content-agent.onrender.com; "
       "marketing research; contact: marketing@finvasia.com)")
 
 NS = {"ht": "https://trends.google.com/trending/rss",
@@ -121,7 +123,7 @@ class Fetcher:
         self._cache: dict[str, tuple[str | None, str | None, str]] = {}   # url -> (etag, last_modified, body)
         self.health: dict[str, dict] = {}
 
-    def get(self, url: str, *, tries: int = 3) -> str | None:
+    def get(self, url: str, *, tries: int = 3, timeout: float | None = None) -> str | None:
         etag, modified, cached = self._cache.get(url, (None, None, ""))
         headers = {}
         if etag:
@@ -131,7 +133,8 @@ class Fetcher:
         delay = 1.0
         for attempt in range(tries):
             try:
-                r = self.http.get(url, headers=headers)
+                r = self.http.get(url, headers=headers, timeout=timeout) if timeout else \
+                    self.http.get(url, headers=headers)
             except httpx.HTTPError as exc:
                 self._note(url, 0, str(exc)[:120])
                 time.sleep(delay)
@@ -201,8 +204,10 @@ class RSSSource:
     item_type = "article"
 
     def __init__(self, platform: str, feeds: list[tuple[str, str]], fetcher: Fetcher,
-                 per_feed: int = 25, require_keywords: bool = False, max_age_days: int = 3):
+                 per_feed: int = 25, require_keywords: bool = False, max_age_days: int = 3,
+                 timeout: float | None = None):
         self.platform = platform
+        self.timeout = timeout
         self.feeds = feeds                  # (label, url)
         self.fetcher = fetcher
         self.per_feed = per_feed
@@ -215,7 +220,7 @@ class RSSSource:
         seen: set[str] = set()
         out: list[SocialItem] = []
         for label, url in self.feeds:
-            body = self.fetcher.get(url)
+            body = self.fetcher.get(url, timeout=self.timeout)
             if not body:
                 self.stats[label] = 0
                 continue
@@ -443,9 +448,9 @@ def build_sources(settings, brand, fetcher: Fetcher | None = None) -> tuple[list
     seeds = list(brand.keywords.get("seeds", []))
     sources = [
         RSSSource("news", NEWS_FEEDS, f, per_feed=20, max_age_days=2),
-        ExchangeSource("exchange", EXCHANGE_FEEDS[:4], f, per_feed=15, max_age_days=3),
+        ExchangeSource("exchange", EXCHANGE_FEEDS[:4], f, per_feed=15, max_age_days=3, timeout=35.0),
         ExchangeSource("exchange", EXCHANGE_FEEDS[4:], f, per_feed=10,
-                       require_keywords=True, max_age_days=2),
+                       require_keywords=True, max_age_days=2, timeout=35.0),
         RSSSource("regulator", REGULATOR_FEEDS, f, per_feed=12, max_age_days=14),
         GoogleTrendsSource(f, extra_terms=seeds),
         WikipediaDemandSource(f),
@@ -477,7 +482,8 @@ def probe(settings, brand) -> list[dict]:
     out = []
     now = datetime.now(timezone.utc)
     for platform, label, url in checks:
-        body = f.get(url, tries=1)      # one try each, so the whole probe stays inside a request
+        slow = "nseindia" in url        # NSE's archive feeds are hundreds of kilobytes
+        body = f.get(url, tries=1, timeout=35.0 if slow else None)
         host = urlparse(url).netloc
         health = f.health.get(host, {})
         row = {"platform": platform, "name": label, "host": host,
