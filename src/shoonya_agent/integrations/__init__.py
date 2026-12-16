@@ -23,10 +23,16 @@ from .youtube import YouTubeClient, YouTubePublisher
 from .youtube_feed import YouTubeFeedClient
 
 log = logging.getLogger(__name__)
+logging.getLogger("httpx").setLevel(logging.WARNING)   # request URLs can carry API keys
 
 
 def _mock_ok(s: Settings) -> bool:
     return s.force_mock or (s.env == "local" and not s.real_data)
+
+
+def _channel_ids(brand: Brand) -> dict[str, str]:
+    return {c.handle: c.channel_id for c in brand.competitors + brand.research_channels + brand.own_channels
+            if c.platform == "youtube" and c.channel_id}
 
 
 def feed_client(s: Settings, brand: Brand) -> YouTubeFeedClient | None:
@@ -41,7 +47,8 @@ def feed_client(s: Settings, brand: Brand) -> YouTubeFeedClient | None:
 def research_sources(s: Settings, brand: Brand) -> list[ResearchSource]:
     out: list[ResearchSource] = []
     plan = {
-        "youtube": YouTubeClient(s.youtube_api_key, [c.handle for c in brand.research_channels if c.platform == "youtube"])
+        "youtube": YouTubeClient(s.youtube_api_key, [c.handle for c in brand.research_channels if c.platform == "youtube"],
+                                 _channel_ids(brand))
         if s.live(s.youtube_api_key) else feed_client(s, brand),
         "instagram": InstagramClient(s.meta_access_token, s.instagram_user_id)
         if s.live(s.meta_access_token, s.instagram_user_id) else None,
@@ -64,7 +71,7 @@ def competitor_sources(s: Settings, brand: Brand | None = None) -> dict[str, Com
     out: dict[str, CompetitorSource] = {}
     feed = feed_client(s, brand) if brand is not None else None
     if s.live(s.youtube_api_key):
-        out["youtube"] = YouTubeClient(s.youtube_api_key)
+        out["youtube"] = YouTubeClient(s.youtube_api_key, channels=_channel_ids(brand) if brand else None)
     elif feed is not None:
         out["youtube"] = feed
     elif _mock_ok(s):

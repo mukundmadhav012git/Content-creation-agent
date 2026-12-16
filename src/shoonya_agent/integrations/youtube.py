@@ -9,6 +9,7 @@ search calls and uploads are the expensive operations.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -18,6 +19,11 @@ from .base import PublishResult, SocialItem
 
 API = "https://www.googleapis.com/youtube/v3"
 UPLOAD = "https://www.googleapis.com/upload/youtube/v3/videos"
+log = logging.getLogger(__name__)
+
+
+class YouTubeAPIError(RuntimeError):
+    """Raised with the API's reason but never the request URL, which carries the API key."""
 
 
 def _ts(value: str | None) -> datetime | None:
@@ -31,14 +37,23 @@ def _int(v) -> int | None:
 class YouTubeClient:
     platform = "youtube"
 
-    def __init__(self, api_key: str, research_handles: list[str] | None = None, timeout: float = 30):
+    def __init__(self, api_key: str, research_handles: list[str] | None = None,
+                 channels: dict[str, str] | None = None, timeout: float = 30):
         self.key = api_key
         self.research_handles = research_handles or []
+        self.channels = channels or {}          # handle -> channel id; skips a lookup call per channel
         self.http = httpx.Client(timeout=timeout)
 
     def _get(self, path: str, **params) -> dict:
         r = self.http.get(f"{API}/{path}", params={**params, "key": self.key})
-        r.raise_for_status()
+        if r.status_code >= 400:
+            try:
+                err = r.json().get("error", {})
+                reason = (err.get("errors") or [{}])[0].get("reason") or err.get("status")
+                msg = err.get("message", "")
+            except ValueError:
+                reason, msg = r.reason_phrase, ""
+            raise YouTubeAPIError(f"YouTube API {path} -> HTTP {r.status_code} {reason}: {msg[:200]}")
         return r.json()
 
     def _videos(self, ids: list[str]) -> list[SocialItem]:
@@ -64,23 +79,47 @@ class YouTubeClient:
         return out
 
     # ResearchSource
-    def fetch_trending(self, keywords: list[str], limit: int = 25) -> list[SocialItem]:
+    def fetch_trending(self, keywords: list[str], limit: int = 25, per_channel: int = 4) -> list[SocialItem]:
+        """Keyword search across Indian YouTube plus each tracked news/creator channel's best recent videos.
+        Every step fails on its own, so one bad keyword or channel never empties the research."""
         after = (datetime.now(timezone.utc) - timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
         ids: list[str] = []
-        for kw in keywords[:3]:  # each search costs quota; keep it small and rotate keywords per run
-            res = self._get("search", part="id", q=kw, type="video", order="viewCount", regionCode="IN",
-                            publishedAfter=after, maxResults=10, videoDuration="short")
-            ids += [i["id"]["videoId"] for i in res.get("items", []) if i["id"].get("videoId")]
-        found = self._videos(list(dict.fromkeys(ids)))[:limit]
-        creators = [v for h in self.research_handles for v in self.fetch_recent(h, hours=24 * 10, limit=10)]
+        for kw in keywords[:3]:  # each search costs 100 quota units; keep it small
+            try:
+                res = self._get("search", part="id", q=kw, type="video", order="viewCount", regionCode="IN",
+                                publishedAfter=after, maxResults=10)
+                ids += [i["id"]["videoId"] for i in res.get("items", []) if i["id"].get("videoId")]
+            except Exception as exc:  # noqa: BLE001
+                log.warning("youtube search %r failed: %s", kw, exc)
+        found = []
+        try:
+            found = self._videos(list(dict.fromkeys(ids)))[:limit]
+        except Exception as exc:  # noqa: BLE001
+            log.warning("youtube video details failed: %s", exc)
+        creators = []
+        cutoff = datetime.now(timezone.utc) - timedelta(days=7)
+        for h in self.research_handles:
+            try:
+                recent = [v for v in self.fetch_recent(h, hours=24 * 7, limit=15)
+                          if v.published_at and v.published_at >= cutoff]
+                creators += sorted(recent, key=lambda v: v.metrics.get("views") or 0, reverse=True)[:per_channel]
+            except Exception as exc:  # noqa: BLE001
+                log.warning("youtube channel %s failed: %s", h, exc)
+        log.info("youtube research: %d from search, %d from %d channels", len(found), len(creators),
+                 len(self.research_handles))
         return found + creators
 
     # CompetitorSource
     def fetch_recent(self, handle: str, hours: int = 72, limit: int = 20) -> list[SocialItem]:
-        ch = self._get("channels", part="contentDetails", forHandle=handle)
-        if not ch.get("items"):
-            return []
-        uploads = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
+        cid = self.channels.get(handle)
+        if cid and cid.startswith("UC"):
+            uploads = "UU" + cid[2:]               # a channel's uploads playlist id
+        else:
+            ch = self._get("channels", part="contentDetails", forHandle=handle)
+            if not ch.get("items"):
+                log.warning("youtube handle %s not found", handle)
+                return []
+            uploads = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
         pl = self._get("playlistItems", part="contentDetails", playlistId=uploads, maxResults=limit)
         ids = [i["contentDetails"]["videoId"] for i in pl.get("items", [])]
         cutoff = datetime.now(timezone.utc) - timedelta(hours=max(hours, 24 * 30))
