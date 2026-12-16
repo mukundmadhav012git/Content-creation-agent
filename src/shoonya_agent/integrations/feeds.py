@@ -461,7 +461,7 @@ def probe(settings, brand) -> list[dict]:
     from a datacentre address, and a silent feed must never be mistaken for a quiet news day.
     No model is called, so it costs nothing.
     """
-    f = Fetcher(timeout=12.0)
+    f = Fetcher(timeout=8.0)
     checks: list[tuple[str, str, str]] = [(p, label, url) for p, feeds in
                                           (("news", NEWS_FEEDS), ("exchange", EXCHANGE_FEEDS),
                                            ("regulator", REGULATOR_FEEDS))
@@ -477,7 +477,7 @@ def probe(settings, brand) -> list[dict]:
     out = []
     now = datetime.now(timezone.utc)
     for platform, label, url in checks:
-        body = f.get(url, tries=2)
+        body = f.get(url, tries=1)      # one try each, so the whole probe stays inside a request
         host = urlparse(url).netloc
         health = f.health.get(host, {})
         row = {"platform": platform, "name": label, "host": host,
