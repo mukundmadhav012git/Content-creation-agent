@@ -31,8 +31,9 @@ def _int(v) -> int | None:
 class YouTubeClient:
     platform = "youtube"
 
-    def __init__(self, api_key: str, timeout: float = 30):
+    def __init__(self, api_key: str, research_handles: list[str] | None = None, timeout: float = 30):
         self.key = api_key
+        self.research_handles = research_handles or []
         self.http = httpx.Client(timeout=timeout)
 
     def _get(self, path: str, **params) -> dict:
@@ -57,7 +58,7 @@ class YouTubeClient:
                 body_text=sn.get("description", "")[:2000], url=f"https://www.youtube.com/watch?v={v['id']}",
                 author_handle=sn.get("channelTitle"), published_at=_ts(sn.get("publishedAt")),
                 metrics={"views": _int(st.get("viewCount")), "likes": _int(st.get("likeCount")),
-                         "comments": _int(st.get("commentCount"))},
+                         "comments": _int(st.get("commentCount")), "via": "youtube_api"},
                 followers=subs.get(sn["channelId"]),
             ))
         return out
@@ -70,7 +71,9 @@ class YouTubeClient:
             res = self._get("search", part="id", q=kw, type="video", order="viewCount", regionCode="IN",
                             publishedAfter=after, maxResults=10, videoDuration="short")
             ids += [i["id"]["videoId"] for i in res.get("items", []) if i["id"].get("videoId")]
-        return self._videos(list(dict.fromkeys(ids)))[:limit]
+        found = self._videos(list(dict.fromkeys(ids)))[:limit]
+        creators = [v for h in self.research_handles for v in self.fetch_recent(h, hours=24 * 10, limit=10)]
+        return found + creators
 
     # CompetitorSource
     def fetch_recent(self, handle: str, hours: int = 72, limit: int = 20) -> list[SocialItem]:
@@ -80,7 +83,7 @@ class YouTubeClient:
         uploads = ch["items"][0]["contentDetails"]["relatedPlaylists"]["uploads"]
         pl = self._get("playlistItems", part="contentDetails", playlistId=uploads, maxResults=limit)
         ids = [i["contentDetails"]["videoId"] for i in pl.get("items", [])]
-        cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+        cutoff = datetime.now(timezone.utc) - timedelta(hours=max(hours, 24 * 30))
         return [v for v in self._videos(ids) if v.published_at and v.published_at >= cutoff]
 
 

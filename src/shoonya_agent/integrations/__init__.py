@@ -20,18 +20,29 @@ from .other_platforms import NotReadyPublisher, RedditResearchClient, XResearchC
 from .slack import LogNotifier, SlackNotifier
 from .storage import LocalStorage, S3Storage
 from .youtube import YouTubeClient, YouTubePublisher
+from .youtube_feed import YouTubeFeedClient
 
 log = logging.getLogger(__name__)
 
 
 def _mock_ok(s: Settings) -> bool:
-    return s.force_mock or s.env == "local"
+    return s.force_mock or (s.env == "local" and not s.real_data)
+
+
+def feed_client(s: Settings, brand: Brand) -> YouTubeFeedClient | None:
+    """Keyless real YouTube data, used when REAL_DATA=true and no YouTube API key is set."""
+    if s.force_mock or not s.real_data or s.live(s.youtube_api_key):
+        return None
+    chans = [c for c in brand.competitors + brand.research_channels if c.platform == "youtube" and c.channel_id]
+    return YouTubeFeedClient({c.handle: c.channel_id for c in chans},
+                             [c.handle for c in brand.research_channels if c.platform == "youtube"])
 
 
 def research_sources(s: Settings, brand: Brand) -> list[ResearchSource]:
     out: list[ResearchSource] = []
     plan = {
-        "youtube": YouTubeClient(s.youtube_api_key) if s.live(s.youtube_api_key) else None,
+        "youtube": YouTubeClient(s.youtube_api_key, [c.handle for c in brand.research_channels if c.platform == "youtube"])
+        if s.live(s.youtube_api_key) else feed_client(s, brand),
         "instagram": InstagramClient(s.meta_access_token, s.instagram_user_id)
         if s.live(s.meta_access_token, s.instagram_user_id) else None,
         "x": XResearchClient(s.x_bearer_token) if s.live(s.x_bearer_token) else None,
@@ -49,10 +60,13 @@ def research_sources(s: Settings, brand: Brand) -> list[ResearchSource]:
     return out
 
 
-def competitor_sources(s: Settings) -> dict[str, CompetitorSource]:
+def competitor_sources(s: Settings, brand: Brand | None = None) -> dict[str, CompetitorSource]:
     out: dict[str, CompetitorSource] = {}
+    feed = feed_client(s, brand) if brand is not None else None
     if s.live(s.youtube_api_key):
         out["youtube"] = YouTubeClient(s.youtube_api_key)
+    elif feed is not None:
+        out["youtube"] = feed
     elif _mock_ok(s):
         out["youtube"] = MockCompetitorSource("youtube")
     if s.live(s.meta_access_token, s.instagram_user_id):
