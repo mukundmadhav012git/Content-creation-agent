@@ -53,17 +53,22 @@ def research_sources(s: Settings, brand: Brand) -> list[ResearchSource]:
         "instagram": InstagramClient(s.meta_access_token, s.instagram_user_id)
         if s.live(s.meta_access_token, s.instagram_user_id) else None,
         "x": XResearchClient(s.x_bearer_token) if s.live(s.x_bearer_token) else None,
-        "reddit": RedditResearchClient(s.reddit_client_id, s.reddit_client_secret, brand.keywords.get("subreddits", []))
-        if s.live(s.reddit_client_id, s.reddit_client_secret) else None,
-        "google": None,  # GoogleTrendsSource once a data provider is chosen
     }
+    # Reddit's anonymous JSON closed in May 2026, its RSS in November 2026 and the public
+    # API ends in March 2027, so it is not listed at all, not even as a sample source.
     for platform, client in plan.items():
         if client is not None:
             out.append(client)
         elif _mock_ok(s):
             out.append(MockResearchSource(platform))
         else:
-            log.warning("research source %s skipped: no credentials", platform)
+            log.info("research source %s not configured", platform)
+    if s.research_feeds_enabled and not s.force_mock:
+        from .feeds import build_sources
+
+        feeds, fetcher = build_sources(s, brand)
+        out.extend(feeds)
+        globals()["_FETCHER"] = fetcher        # kept so the pipeline can close it
     return out
 
 

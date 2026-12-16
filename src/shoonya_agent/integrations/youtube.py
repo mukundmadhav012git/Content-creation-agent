@@ -126,6 +126,27 @@ class YouTubeClient:
         return [v for v in self._videos(ids) if v.published_at and v.published_at >= cutoff]
 
 
+    # ResearchSource: audience questions
+    def fetch_comments(self, video_id: str, limit: int = 60) -> list[dict]:
+        """Top-level comments on one video. One quota unit a call, so this is the cheapest
+        real audience signal available after Reddit closed."""
+        try:
+            data = self._get("commentThreads", part="snippet", videoId=video_id, order="relevance",
+                             maxResults=min(limit, 100), textFormat="plainText")
+        except Exception as exc:  # noqa: BLE001  comments are often disabled; that is not an error
+            log.info("comments unavailable for %s: %s", video_id, str(exc)[:120])
+            return []
+        out = []
+        for row in data.get("items", []):
+            sn = (((row.get("snippet") or {}).get("topLevelComment") or {}).get("snippet")) or {}
+            text = (sn.get("textOriginal") or "").strip()
+            if not text:
+                continue
+            out.append({"id": row.get("id"), "text": text, "likes": _int(sn.get("likeCount")) or 0,
+                        "published_at": _ts(sn.get("publishedAt")), "video_id": video_id})
+        return out
+
+
 class YouTubePublisher:
     platform = "youtube"
 
