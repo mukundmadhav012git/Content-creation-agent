@@ -59,6 +59,7 @@ class Settings(BaseSettings):
     slack_approval_channel: str | None = None
 
     force_mock: bool = False
+    daily_token_budget: int = 150_000        # model tokens per day; costly buttons stop when reached (protects credit)
     run_scheduler: bool = False             # run all agent cycles inside the API process (single-instance hosting)
 
     @field_validator("*", mode="before")

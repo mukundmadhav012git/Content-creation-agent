@@ -11,6 +11,7 @@ from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi import Cookie, Query
 from pydantic import BaseModel
 from sqlalchemy import select
 
@@ -67,13 +68,31 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
     def dashboard():
         return HTMLResponse(DASHBOARD.read_text(encoding="utf-8"))
 
-    def auth(x_api_key: str | None = Header(default=None)) -> None:
+    def auth(x_api_key: str | None = Header(default=None), sa_access: str | None = Cookie(default=None)) -> None:
         settings = pipe().settings
         key = settings.api_key
         if not key and settings.env != "local":
             raise HTTPException(status_code=503, detail="API_KEY must be set outside local")
-        if key and x_api_key != key:
-            raise HTTPException(status_code=401, detail="invalid API key")
+        if key and key not in (x_api_key, sa_access):
+            raise HTTPException(status_code=401, detail="Open the dashboard with your access link")
+
+    def budget() -> None:
+        """Stops model-spending actions once today's token budget is used up."""
+        from .insights import overview
+
+        with session_scope() as s:
+            o = overview(s, pipe().settings.daily_token_budget)
+        if o["tokens_today"] >= o["daily_budget"]:
+            raise HTTPException(429, f"Today's AI budget is used up ({o['tokens_today']:,} tokens). It resets at midnight UTC.")
+
+    @app.get("/access", include_in_schema=False)
+    def access(key: str = Query(...)):
+        """Shareable link: /access?key=... stores the key in a secure cookie and opens the dashboard."""
+        if key != pipe().settings.api_key:
+            raise HTTPException(401, "This access link is not valid")
+        resp = RedirectResponse("/dashboard", status_code=303)
+        resp.set_cookie("sa_access", key, max_age=60 * 60 * 24 * 30, httponly=True, secure=True, samesite="lax")
+        return resp
 
     @app.get("/health")
     def health():
@@ -84,11 +103,11 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
                 "avatar": p.avatar.name, "approval": type(p.notifier).__name__}
 
     # ---- cycles (also run by the scheduler) -------------------------------------
-    @app.post("/cycles/research", dependencies=[Depends(auth)])
+    @app.post("/cycles/research", dependencies=[Depends(auth), Depends(budget)])
     def research_cycle():
         return pipe().research_cycle()
 
-    @app.post("/cycles/plan", dependencies=[Depends(auth)])
+    @app.post("/cycles/plan", dependencies=[Depends(auth), Depends(budget)])
     def plan(limit: int | None = None):
         return {"started_jobs": pipe().plan_and_start(limit)}
 
@@ -109,42 +128,38 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
             return [{"id": t.id, "title": t.title, "pillar": t.pillar, "score": t.score_total,
                      "breakdown": t.score_breakdown, "risk": t.compliance_risk, "angle": t.angle} for t in rows]
 
+    @app.get("/overview", dependencies=[Depends(auth)])
+    def overview_view():
+        from .insights import overview
+
+        with session_scope() as s:
+            return overview(s, pipe().settings.daily_token_budget)
+
     @app.get("/research", dependencies=[Depends(auth)])
     def research_view(limit: int = 12):
-        """Research agent output: ranked topics with score breakdown, region, platforms and audience questions."""
+        from .insights import research_view as rv
+
         with session_scope() as s:
-            rows = s.scalars(select(Topic).where(Topic.status.in_(["candidate", "selected", "scripted", "published"]))
-                             .order_by(Topic.score_total.desc()).limit(limit)).all()
-            out = []
-            for t in rows:
-                tr = s.get(Trend, t.trend_id) if t.trend_id else None
-                out.append({"id": t.id, "title": t.title, "angle": t.angle, "pillar": t.pillar, "status": t.status,
-                            "score": round(t.score_total, 3), "breakdown": t.score_breakdown,
-                            "format": t.suggested_format, "risk": t.compliance_risk,
-                            "region": tr.region if tr else None, "platforms": tr.platforms if tr else [],
-                            "trend_status": tr.status if tr else None,
-                            "questions": (t.evidence or {}).get("questions", [])[:3],
-                            "has_draft": bool((t.evidence or {}).get("draft"))})
-            blocked = s.scalars(select(Topic).where(Topic.status == "rejected")).all()
-            return {"topics": out, "blocked": [{"title": b.title, "reason": b.rejection_reason} for b in blocked]}
+            return rv(s, limit)
 
     @app.get("/competitors", dependencies=[Depends(auth)])
-    def competitors_view(limit: int = 15):
-        """Competitor agent output: best-performing competitor posts and the formats that are winning."""
-        with session_scope() as s:
-            vids = s.scalars(select(Video).where(Video.owner_type == "competitor")
-                             .order_by(Video.viral_score.desc()).limit(limit)).all()
-            posts = []
-            for v in vids:
-                it = s.get(RawItem, v.item_id)
-                m = it.metrics or {}
-                posts.append({"handle": v.handle, "platform": v.platform, "title": it.title, "url": it.url,
-                              "views": v.views, "likes": m.get("likes"), "comments": m.get("comments"),
-                              "x_median": round(v.viral_score, 1), "viral": v.is_viral,
-                              "format": v.format_label, "hook": v.hook_text})
-            return {"posts": posts, "winning_formats": Pipeline.winning_formats(s)}
+    def competitors_view(limit: int = 18):
+        from .insights import competitor_view
 
-    @app.post("/topics/{topic_id}/script", dependencies=[Depends(auth)])
+        with session_scope() as s:
+            return competitor_view(s, limit)
+
+    @app.get("/evidence/{item_id}", dependencies=[Depends(auth)])
+    def evidence_view(item_id: int):
+        from .insights import evidence
+
+        with session_scope() as s:
+            e = evidence(s, item_id)
+        if e is None:
+            raise HTTPException(404, "record not found")
+        return e
+
+    @app.post("/topics/{topic_id}/script", dependencies=[Depends(auth), Depends(budget)])
     def write_script(topic_id: int, instruction: str | None = None):
         try:
             return pipe().preview_script(topic_id, instruction)
@@ -159,7 +174,7 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
                 raise HTTPException(404, "no draft yet")
             return t.evidence["draft"]
 
-    @app.post("/content-jobs", dependencies=[Depends(auth)])
+    @app.post("/content-jobs", dependencies=[Depends(auth), Depends(budget)])
     def start_job(body: StartJob):
         return {"job_id": pipe().start_job(body.topic_id)}
 
@@ -188,7 +203,7 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
                     "posts": [{"platform": p.platform, "status": p.status, "scheduled_for": p.scheduled_for,
                                "url": p.url, "error": p.error} for p in posts]}
 
-    @app.post("/content-jobs/{job_id}/decision", dependencies=[Depends(auth)])
+    @app.post("/content-jobs/{job_id}/decision", dependencies=[Depends(auth), Depends(budget)])
     def decide(job_id: str, body: Decision):
         try:
             status = pipe().decide(job_id, body.decision, body.category, body.feedback, body.reviewer)

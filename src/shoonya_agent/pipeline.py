@@ -163,8 +163,46 @@ class Pipeline:
         draft = script.write_script(self.llm, self.brand, topic, hooks[0], script.style_examples(s, self.brand),
                                     instruction, previous, self.winning_formats(s))
         draft["hook_options"] = [{"text": h["text"], "pattern": h.get("pattern"), "score": h["score"]} for h in hooks]
+        draft["inputs"] = self._lineage(s, topic, hooks[0], draft)
         draft["compliance"] = script.compliance_check(self.llm, self.brand, draft)
         return draft
+
+    def _lineage(self, s, topic: Topic, hook: dict, draft: dict) -> dict:
+        """Records which research and competitor signals the script used, so reviewers can trace it."""
+        ev = topic.evidence or {}
+        formats = self.winning_formats(s)
+        comp_patterns = {h.pattern for h in s.scalars(select(Hook).where(Hook.origin == "competitor")).all()}
+        match = ev.get("competitor_match")
+        fmt = draft.get("format_used")
+        fmt_row = next((f for f in formats if f["format"] == fmt), None)
+        qs = ev.get("questions") or []
+        return {
+            "research": {"topic": topic.title, "score_pct": int(round(topic.score_total * 100)), "pillar": topic.pillar,
+                         "region": (ev.get("trend") or {}).get("region"), "questions": qs[:2],
+                         "keywords": (ev.get("keywords") or [])[:6],
+                         "sources": [{"platform": e.get("platform"), "title": e.get("title")} for e in
+                                     (ev.get("top_items") or [])[:3]]},
+            "competitor": {"winning_formats": formats[:3], "matched_post": match,
+                           "hook_patterns_seen": sorted(p for p in comp_patterns if p)},
+            "mapping": [
+                {"part": "Topic and angle", "from": "research",
+                 "detail": f"Scored {int(round(topic.score_total * 100))}% in the {topic.pillar} pillar"},
+                {"part": "Opening hook", "from": "competitor" if hook.get("pattern") in comp_patterns else "research",
+                 "detail": (f"'{hook.get('pattern')}' pattern, which is winning on competitor channels"
+                            if hook.get("pattern") in comp_patterns else
+                            f"'{hook.get('pattern')}' pattern scored highest for this audience")},
+                {"part": "Main point", "from": "research",
+                 "detail": f"Answers the audience question: \"{qs[0]}\"" if qs else "Built from the trend summary"},
+                {"part": "Format", "from": "competitor" if fmt_row else "research",
+                 "detail": (f"{fmt} is getting {fmt_row['x_median']}× usual views on {fmt_row['platform']}"
+                            if fmt_row else f"{fmt} suggested by the topic ranker")},
+                {"part": "Proof it can work", "from": "competitor" if match else "research",
+                 "detail": (f"Similar post on {match['handle']} got {match['x_median']}× usual views"
+                            if match else "Open gap: no competitor has covered this angle yet")},
+                {"part": "Rules and disclaimer", "from": "brand",
+                 "detail": "Brand voice, banned phrases and SEBI disclaimer from the brand config"},
+            ],
+        }
 
     def preview_script(self, topic_id: int, instruction: str | None = None) -> dict:
         """Script agent on demand: research + competitor data -> hooks -> viral script -> compliance. No video."""

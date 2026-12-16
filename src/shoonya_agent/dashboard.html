@@ -3,272 +3,533 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Shoonya content agents</title>
+<title>Shoonya content intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-  :root { --navy:#13294B; --navy2:#1F3A5F; --amber:#F2A623; --bg:#F3F5F9; --card:#fff; --line:#E3E8EF;
-          --muted:#5E6B7D; --ink:#17202B; --green:#1E8E5A; --red:#C0392B; --blue:#2F6FDE; }
+  :root {
+    --ink:#0E2340; --ink2:#18365F; --paper:#F6F8FB; --card:#FFFFFF; --line:#E1E7EF; --slate:#5B6B80;
+    --text:#132033; --saffron:#F2A623; --saffron-soft:#FFF3D9; --green:#12A06A; --green-soft:#E3F6EE;
+    --blue:#2F6FDE; --blue-soft:#E8F0FD; --red:#C8382B; --red-soft:#FCE9E7;
+    --yt:#D93025; --ig:#C1358C; --rd:#E0561C; --gx:#2F6FDE; --xx:#33404F;
+    --f-display:"Sora", system-ui, sans-serif; --f-body:"Manrope", system-ui, sans-serif;
+  }
   * { box-sizing:border-box; }
-  body { margin:0; font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; background:var(--bg); color:var(--ink); }
-  header { background:linear-gradient(90deg,var(--navy),var(--navy2)); color:#fff; padding:14px 24px; }
-  .top { display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
-  .top h1 { font-size:18px; margin:0; font-weight:650; letter-spacing:.2px; }
-  .chip { display:inline-flex; align-items:center; gap:4px; border-radius:999px; padding:2px 10px; font-size:12px; font-weight:600; }
-  .chip.amber { background:var(--amber); color:#2a1d00; } .chip.ghost { background:rgba(255,255,255,.14); color:#fff; }
-  .spacer { flex:1; }
-  .steps { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
-  .step { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.18); border-radius:8px; padding:6px 12px; font-size:12.5px; }
-  .step b { color:var(--amber); margin-right:4px; }
-  button { font:inherit; border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:8px; padding:7px 13px; cursor:pointer; font-weight:550; }
-  button:hover { border-color:#c6cfdb; }
-  button.primary { background:var(--amber); border-color:var(--amber); color:#2a1d00; }
-  button.dark { background:var(--navy2); border-color:var(--navy2); color:#fff; }
-  button.warn { border-color:var(--red); color:var(--red); }
-  button.small { padding:4px 10px; font-size:12.5px; }
-  button:disabled { opacity:.55; cursor:wait; }
-  main { max-width:1280px; margin:0 auto; padding:20px 24px 60px; display:grid; gap:18px; grid-template-columns: 1.25fr 1fr; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; }
-  section.wide { grid-column:1/-1; }
-  .sh { display:flex; align-items:center; gap:10px; margin-bottom:12px; }
-  .sh h2 { font-size:15px; margin:0; } .sh .n { width:22px; height:22px; border-radius:50%; background:var(--navy2); color:#fff;
-    display:inline-flex; align-items:center; justify-content:center; font-size:12px; font-weight:700; }
-  .sh .sub { color:var(--muted); font-size:12.5px; }
-  .muted { color:var(--muted); font-size:12.5px; }
-  .topic { border:1px solid var(--line); border-radius:12px; padding:12px 14px; margin-bottom:10px; display:grid; grid-template-columns:64px 1fr; gap:12px; }
-  .score { width:58px; height:58px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:15px; color:var(--navy2);
-           background:conic-gradient(var(--amber) calc(var(--p)*1%), #EEF1F6 0); position:relative; }
-  .score::after { content:""; position:absolute; inset:6px; background:#fff; border-radius:50%; }
-  .score span { position:relative; z-index:1; }
-  .ttl { font-weight:620; font-size:14.5px; }
-  .tags { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0; }
-  .tag { background:#EEF2F8; color:#33415A; border-radius:6px; padding:1px 8px; font-size:12px; }
-  .tag.region { background:#E9F7EF; color:#14663F; } .tag.pillar { background:#FFF4DC; color:#7A5300; } .tag.hot { background:#FDECEA; color:#9B2C20; }
-  .bars { display:grid; grid-template-columns:repeat(3,1fr); gap:4px 14px; margin:6px 0 8px; }
-  .bar { font-size:11.5px; color:var(--muted); } .bar i { display:block; height:5px; background:#EEF1F6; border-radius:3px; margin-top:2px; }
-  .bar i b { display:block; height:100%; background:var(--blue); border-radius:3px; }
-  .q { font-size:12.5px; color:#3B4758; background:#F7F9FC; border-left:3px solid var(--amber); padding:4px 8px; border-radius:0 6px 6px 0; margin:6px 0; }
-  .post { display:grid; grid-template-columns:1fr auto; gap:6px 12px; border-bottom:1px solid var(--line); padding:10px 0; }
-  .post:last-child { border-bottom:0; }
-  .post .hk { font-weight:600; } .x { font-weight:700; color:var(--green); font-size:15px; text-align:right; }
-  .x.low { color:var(--muted); font-weight:600; font-size:13px; }
-  .stats { display:flex; gap:12px; font-size:12px; color:var(--muted); }
-  .fmt { display:grid; grid-template-columns:repeat(auto-fill,minmax(170px,1fr)); gap:8px; margin-bottom:12px; }
-  .fmtc { border:1px solid var(--line); border-radius:10px; padding:8px 10px; background:#FBFCFE; }
-  .fmtc b { display:block; text-transform:capitalize; } .fmtc span { font-size:12px; color:var(--muted); }
-  .draft { display:grid; grid-template-columns: 1fr 1fr; gap:18px; }
-  .hook { display:grid; grid-template-columns:1fr 70px; gap:10px; align-items:center; padding:6px 8px; border-radius:8px; }
-  .hook.best { background:#FFF7E3; border:1px solid #F6D58A; }
-  .hook .s { font-size:12px; color:var(--muted); } .hook i { display:block; height:5px; background:#EEF1F6; border-radius:3px; }
-  .hook i b { display:block; height:100%; background:var(--amber); border-radius:3px; }
-  .sec { border-left:3px solid var(--navy2); padding:4px 10px; margin:6px 0; }
-  .sec .lb { font-size:11px; text-transform:uppercase; letter-spacing:.6px; color:var(--muted); }
-  .sec .os { font-size:12px; color:var(--blue); }
-  .why li { margin:4px 0; }
-  .badge { display:inline-block; border-radius:6px; padding:2px 9px; font-size:12px; font-weight:650; }
-  .badge.ok { background:#E6F5EC; color:var(--green); } .badge.bad { background:#FDECEA; color:var(--red); }
-  .cap { white-space:pre-wrap; background:#F7F9FC; border-radius:8px; padding:8px 10px; font-size:13px; }
-  .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .job { display:grid; grid-template-columns: 240px 1fr; gap:16px; margin-bottom:16px; }
-  video { width:100%; border-radius:10px; background:#000; }
-  textarea { width:100%; min-height:54px; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; }
-  table { width:100%; border-collapse:collapse; font-size:13px; } th,td { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
-  th { color:var(--muted); font-weight:550; }
-  details summary { cursor:pointer; color:var(--muted); font-weight:600; }
-  .pill { padding:1px 8px; border-radius:10px; font-size:12px; background:#EEF2F6; }
-  .pill.awaiting_approval{background:#FFF2D6} .pill.published,.pill.scheduled{background:#E3F4EA} .pill.rejected,.pill.failed,.pill.compliance_failed{background:#FBE3E1}
-  .spin { display:inline-block; width:14px; height:14px; border:2px solid #ccd; border-top-color:var(--navy2); border-radius:50%; animation:sp 0.8s linear infinite; vertical-align:-2px; }
+  html { scroll-behavior:smooth; }
+  body { margin:0; font:15px/1.55 var(--f-body); color:var(--text); background:var(--paper); }
+  h1,h2,h3 { font-family:var(--f-display); margin:0; letter-spacing:-.01em; }
+  .num { font-family:var(--f-display); font-variant-numeric:tabular-nums; }
+  button { font:600 14px var(--f-body); border-radius:9px; border:1px solid var(--line); background:#fff; color:var(--text);
+           padding:8px 14px; cursor:pointer; }
+  button:hover { border-color:#C3CDDA; }
+  button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  button.go { background:var(--saffron); border-color:var(--saffron); color:#2B1C00; }
+  button.dark { background:var(--ink); border-color:var(--ink); color:#fff; }
+  button.ghost-light { background:transparent; color:#fff; border-color:rgba(255,255,255,.3); }
+  button.danger { color:var(--red); border-color:#EDB8B2; }
+  button.sm { padding:5px 11px; font-size:13px; }
+  button:disabled { opacity:.55; cursor:progress; }
+  a { color:var(--blue); }
+
+  /* ---------- header + hero */
+  header { background:var(--ink); color:#fff; }
+  .bar { max-width:1320px; margin:0 auto; padding:16px 28px 0; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .mark { width:34px; height:34px; border-radius:10px; background:var(--saffron); display:grid; place-items:center;
+          font:700 17px var(--f-display); color:var(--ink); }
+  .brand h1 { font-size:18px; font-weight:600; } .brand small { display:block; color:#A9B8CC; font-size:12.5px; }
+  .grow { flex:1; }
+  .meter { font-size:12.5px; color:#C9D4E3; text-align:right; min-width:180px; }
+  .meter i { display:block; height:4px; background:rgba(255,255,255,.15); border-radius:4px; margin-top:4px; }
+  .meter i b { display:block; height:100%; background:var(--saffron); border-radius:4px; }
+  .hero { max-width:1320px; margin:0 auto; padding:26px 28px 18px; display:grid; grid-template-columns:1.4fr 1fr; gap:32px; align-items:end; }
+  .hero p.lead { font:500 26px/1.3 var(--f-display); margin:0; max-width:30ch; color:#fff; }
+  .hero p.lead .num { color:var(--saffron); }
+  .hero .when { color:#A9B8CC; margin-top:8px; font-size:13.5px; }
+  .kpis { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; }
+  .kpi { background:var(--ink2); border-radius:12px; padding:12px 14px; }
+  .kpi .num { font-size:24px; font-weight:600; display:block; } .kpi span { color:#A9B8CC; font-size:12.5px; }
+  .ticker { border-top:1px solid rgba(255,255,255,.1); overflow:hidden; white-space:nowrap; }
+  .ticker .track { display:inline-flex; gap:34px; padding:11px 0; animation:roll 70s linear infinite; }
+  .ticker:hover .track { animation-play-state:paused; }
+  .tk { display:inline-flex; align-items:center; gap:8px; font-size:13px; color:#D7E0EC; }
+  .tk em { font-style:normal; color:#8EA0B8; }
+  @keyframes roll { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  @media (prefers-reduced-motion: reduce) { .ticker { overflow-x:auto; } .ticker .track { animation:none; } }
+
+  .pf { display:inline-flex; align-items:center; gap:5px; font-weight:700; font-size:11.5px; border-radius:6px; padding:2px 7px; color:#fff; }
+  .pf.youtube { background:var(--yt); } .pf.instagram { background:linear-gradient(90deg,#8A3AB9,var(--ig),#E95950); }
+  .pf.reddit { background:var(--rd); } .pf.google { background:var(--gx); } .pf.x { background:var(--xx); }
+
+  /* ---------- steps (a real sequence) */
+  nav.steps { max-width:1320px; margin:0 auto; padding:0 28px; display:flex; gap:6px; flex-wrap:wrap; }
+  nav.steps button { background:transparent; color:#B8C6D9; border:0; border-radius:10px 10px 0 0; padding:12px 18px; font-size:14.5px; }
+  nav.steps button b { font-family:var(--f-display); color:var(--saffron); margin-right:8px; }
+  nav.steps button[aria-selected="true"] { background:var(--paper); color:var(--ink); }
+  nav.steps button[aria-selected="true"] b { color:var(--ink); }
+
+  main { max-width:1320px; margin:0 auto; padding:24px 28px 80px; }
+  .panel { display:none; } .panel.on { display:block; }
+  .intro { display:flex; align-items:flex-end; gap:16px; margin-bottom:18px; flex-wrap:wrap; }
+  .intro h2 { font-size:22px; } .intro p { margin:4px 0 0; color:var(--slate); max-width:72ch; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:16px; }
+  .muted { color:var(--slate); font-size:13.5px; }
+  .notice { background:var(--blue-soft); color:#1D4C9E; border-radius:12px; padding:10px 14px; font-size:13.5px; margin-bottom:16px; }
+  .notice.warn { background:var(--saffron-soft); color:#7A5200; }
+
+  /* ---------- research */
+  .rgrid { display:grid; grid-template-columns: 420px 1fr; gap:18px; align-items:start; }
+  .rlist { padding:8px; max-height:820px; overflow:auto; }
+  .ritem { display:grid; grid-template-columns:34px 1fr 58px; gap:10px; align-items:center; padding:11px 10px; border-radius:12px; cursor:pointer; border:1px solid transparent; }
+  .ritem:hover { background:#F4F7FB; } .ritem.sel { background:var(--saffron-soft); border-color:#F3D28C; }
+  .ritem .rk { font:600 15px var(--f-display); color:var(--slate); text-align:center; }
+  .ritem .t { font-weight:650; font-size:14px; line-height:1.35; }
+  .ritem .sub { font-size:12px; color:var(--slate); margin-top:2px; }
+  .ritem .sc { font:600 17px var(--f-display); text-align:right; }
+  .rdet { padding:22px 24px; }
+  .dhead { display:grid; grid-template-columns: 1fr 150px; gap:20px; }
+  .dhead h3 { font-size:21px; line-height:1.3; }
+  .tags { display:flex; gap:6px; flex-wrap:wrap; margin-top:10px; }
+  .tag { font-size:12px; font-weight:600; border-radius:6px; padding:2px 8px; background:#EEF2F7; color:#36465C; }
+  .tag.region { background:var(--green-soft); color:#0D6E49; } .tag.pillar { background:var(--saffron-soft); color:#7A5200; }
+  .tag.rise { background:var(--red-soft); color:#9B2B21; }
+  .gauge { text-align:center; } .gauge svg { width:130px; height:130px; }
+  .gauge .num { font-size:30px; font-weight:700; }
+  .why { margin:18px 0 6px; padding:14px 16px; background:#F7F9FC; border-radius:12px; }
+  .why h4 { margin:0 0 6px; font:600 14px var(--f-display); }
+  .why ol { margin:0; padding-left:20px; } .why li { margin:5px 0; }
+  .lead-note { margin-top:8px; font-size:13.5px; color:#0D6E49; }
+  .stack { display:flex; height:16px; border-radius:8px; overflow:hidden; margin:14px 0 6px; background:#EEF1F6; }
+  .stack span { display:block; height:100%; }
+  .legend { display:flex; gap:12px; flex-wrap:wrap; font-size:12px; color:var(--slate); }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  table.f { width:100%; border-collapse:collapse; margin-top:12px; font-size:13.5px; }
+  table.f th { text-align:left; color:var(--slate); font-weight:600; padding:7px 6px; border-bottom:1px solid var(--line); }
+  table.f td { padding:8px 6px; border-bottom:1px solid #EEF1F5; vertical-align:middle; }
+  table.f .meterline { width:100%; height:7px; background:#EEF1F6; border-radius:4px; overflow:hidden; }
+  table.f .meterline b { display:block; height:100%; border-radius:4px; }
+  .cols2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:16px; }
+  .box { border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .box h4 { margin:0 0 8px; font:600 13.5px var(--f-display); }
+  .src { display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:center; padding:6px 0; border-bottom:1px solid #EEF1F5; font-size:13px; }
+  .src:last-child { border:0; }
+  .q { padding:7px 10px; background:var(--saffron-soft); border-radius:8px; margin:5px 0; font-size:13.5px; }
+  .proof { display:flex; gap:12px; align-items:center; }
+  .proof .x { font:700 24px var(--f-display); color:var(--green); }
+
+  /* ---------- competitor */
+  .how { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:18px; }
+  .how .h { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 14px; }
+  .how .h b { font-family:var(--f-display); color:var(--blue); margin-right:6px; }
+  .how .h p { margin:4px 0 0; font-size:13px; color:var(--slate); }
+  .chans { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; margin-bottom:22px; }
+  .chan { padding:14px; } .chan .top { display:flex; align-items:center; gap:10px; }
+  .avatar { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; color:#fff; font:700 15px var(--f-display); }
+  .chan h4 { margin:0; font:600 14.5px var(--f-display); }
+  .chan .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin-top:12px; }
+  .chan .grid3 div span { display:block; font-size:11.5px; color:var(--slate); } .chan .grid3 .num { font-size:16px; font-weight:600; }
+  .feed { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:16px; }
+  .tile { cursor:pointer; overflow:hidden; border-radius:16px; background:#fff; border:1px solid var(--line); text-align:left; padding:0; display:block; width:100%; }
+  .tile:hover { border-color:#BFCBDA; }
+  .poster { aspect-ratio: 9 / 13; position:relative; padding:14px; display:flex; flex-direction:column; justify-content:space-between; color:#fff; }
+  .poster.youtube { background:linear-gradient(160deg,#2B0B0B,#7A1712 60%,#C0392B); }
+  .poster.instagram { background:linear-gradient(160deg,#2A1240,#7B2C8F 55%,#E1306C); }
+  .poster .hk { font:600 17px/1.3 var(--f-display); text-shadow:0 1px 8px rgba(0,0,0,.35); }
+  .poster .xb { align-self:flex-start; background:rgba(255,255,255,.92); color:var(--green); border-radius:8px; padding:3px 8px; font:700 13px var(--f-display); }
+  .poster .xb.plain { color:var(--slate); }
+  .poster .play { position:absolute; right:14px; top:14px; width:30px; height:30px; border-radius:50%; background:rgba(255,255,255,.22); display:grid; place-items:center; }
+  .poster .by { font-size:12.5px; opacity:.92; }
+  .metrics { display:flex; gap:14px; padding:10px 14px; font-size:13px; color:var(--text); }
+  .metrics span { display:inline-flex; align-items:center; gap:5px; font-weight:600; }
+  .metrics svg { width:15px; height:15px; }
+  .tile .foot { padding:0 14px 12px; font-size:12px; color:var(--slate); }
+  .fmts { display:flex; gap:10px; flex-wrap:wrap; margin-bottom:18px; }
+  .fmt { background:#fff; border:1px solid var(--line); border-radius:12px; padding:10px 14px; }
+  .fmt b { text-transform:capitalize; font-family:var(--f-display); } .fmt .num { color:var(--green); font-weight:700; margin-left:6px; }
+
+  /* ---------- drawer */
+  .scrim { position:fixed; inset:0; background:rgba(14,35,64,.45); display:none; z-index:20; }
+  .scrim.on { display:block; }
+  aside.drawer { position:fixed; top:0; right:0; bottom:0; width:min(560px,100%); background:#fff; z-index:21; transform:translateX(100%);
+                 transition:transform .25s ease, visibility .25s; overflow:auto; padding:22px 24px 40px; visibility:hidden; }
+  aside.drawer.on { transform:none; visibility:visible; box-shadow:-20px 0 40px rgba(14,35,64,.18); }
+  @media (prefers-reduced-motion: reduce) { aside.drawer { transition:none; } }
+  .drawer h3 { font-size:18px; margin:6px 0 4px; }
+  .kv { display:grid; grid-template-columns:150px 1fr; gap:6px 12px; font-size:13.5px; margin:14px 0; }
+  .kv dt { color:var(--slate); } .kv dd { margin:0; font-weight:600; word-break:break-word; }
+  pre.raw { background:#0E2340; color:#D8E2F0; border-radius:12px; padding:12px; font-size:12px; overflow:auto; max-height:260px; }
+  .spark { width:100%; height:90px; }
+
+  /* ---------- script */
+  .lineage { display:grid; grid-template-columns:1fr 64px 1.1fr 64px 1fr; align-items:stretch; gap:0; margin-bottom:18px; }
+  .lineage .arrow { display:grid; place-items:center; color:var(--slate); font-size:22px; }
+  .lin { padding:14px 16px; }
+  .lin h4 { margin:0 0 8px; font:600 14px var(--f-display); display:flex; align-items:center; gap:8px; }
+  .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
+  .dot.research { background:var(--saffron); } .dot.competitor { background:var(--blue); } .dot.brand { background:var(--green); }
+  .lin ul { margin:0; padding-left:18px; font-size:13.5px; } .lin li { margin:4px 0; }
+  .lin.center { border:2px solid var(--ink); }
+  table.map { width:100%; border-collapse:collapse; font-size:13.5px; }
+  table.map td { padding:9px 8px; border-bottom:1px solid #EEF1F5; vertical-align:top; }
+  table.map td:first-child { font-weight:650; width:170px; }
+  .from { font-size:12px; font-weight:700; border-radius:6px; padding:2px 8px; white-space:nowrap; }
+  .from.research { background:var(--saffron-soft); color:#7A5200; } .from.competitor { background:var(--blue-soft); color:#1D4C9E; }
+  .from.brand { background:var(--green-soft); color:#0D6E49; }
+  .sgrid { display:grid; grid-template-columns:1.1fr 1fr; gap:18px; margin-top:18px; }
+  .hook { display:grid; grid-template-columns:1fr 90px; gap:12px; align-items:center; padding:8px 10px; border-radius:10px; }
+  .hook.best { background:var(--saffron-soft); }
+  .hook .p { font-size:12px; color:var(--slate); } .hook .num { text-align:right; font-weight:600; }
+  .sec { border-left:3px solid var(--ink); padding:4px 12px; margin:8px 0; }
+  .sec small { color:var(--slate); text-transform:capitalize; font-weight:600; } .sec .os { color:var(--blue); font-size:12.5px; }
+  .badge { display:inline-block; font-weight:700; font-size:12.5px; border-radius:7px; padding:3px 10px; }
+  .badge.ok { background:var(--green-soft); color:#0D6E49; } .badge.no { background:var(--red-soft); color:var(--red); }
+  .cap { white-space:pre-wrap; background:#F7F9FC; border-radius:10px; padding:10px 12px; font-size:13.5px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .pick { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:10px; }
+  .pick button { text-align:left; padding:12px 14px; font-weight:600; }
+
+  .job { display:grid; grid-template-columns:260px 1fr; gap:18px; padding:16px; margin-bottom:14px; }
+  video { width:100%; border-radius:12px; background:#000; }
+  textarea { width:100%; min-height:60px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:10px; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid #C8D2DF; border-top-color:var(--ink); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
-  #msg { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#17202B; color:#fff; padding:9px 16px; border-radius:8px; display:none; z-index:9; }
-  @media (max-width:900px) { main { grid-template-columns:1fr; } .draft,.job { grid-template-columns:1fr; } .bars{grid-template-columns:repeat(2,1fr);} }
+  #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:30; font-size:14px; }
+  .empty { padding:30px; text-align:center; color:var(--slate); }
+
+  @media (max-width: 1000px) {
+    .hero { grid-template-columns:1fr; } .rgrid, .sgrid, .cols2, .job { grid-template-columns:1fr; }
+    .lineage { grid-template-columns:1fr; } .lineage .arrow { transform:rotate(90deg); height:34px; }
+    .how { grid-template-columns:1fr 1fr; } .dhead { grid-template-columns:1fr; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <div class="top">
-    <h1>Shoonya content agents</h1>
-    <span class="chip amber" id="mode">…</span>
-    <span class="chip ghost" id="approvalMode"></span>
-    <span class="spacer"></span>
-    <button class="primary" onclick="runResearch(this)">Run research + competitor scan</button>
-    <button onclick="setKey()">API key</button>
+  <div class="bar">
+    <div class="brand"><div class="mark" aria-hidden="true">S</div>
+      <div><h1>Shoonya content intelligence</h1><small id="modeLine">Connecting…</small></div></div>
+    <span class="grow"></span>
+    <div class="meter" id="meter" title="Model tokens used today. Buttons that use AI pause when the budget is reached."></div>
+    <button class="go" id="runBtn" onclick="runResearch(this)">Run research</button>
   </div>
-  <div class="steps">
-    <div class="step"><b>1</b>Research agent: trends, score, region</div>
-    <div class="step"><b>2</b>Competitor agent: viral posts and winning formats</div>
-    <div class="step"><b>3</b>Script agent: viral script from 1 + 2</div>
-    <div class="step"><b>4</b>Video, approval and publishing</div>
+  <div class="hero">
+    <div>
+      <p class="lead" id="lead">Loading the latest research…</p>
+      <div class="when" id="when"></div>
+    </div>
+    <div class="kpis" id="kpis"></div>
   </div>
+  <div class="ticker" aria-label="Latest data collected"><div class="track" id="ticker"></div></div>
+  <nav class="steps" role="tablist" aria-label="Agent steps">
+    <button role="tab" aria-selected="true" data-tab="research"><b>1</b>Research agent</button>
+    <button role="tab" aria-selected="false" data-tab="competitor"><b>2</b>Competitor agent</button>
+    <button role="tab" aria-selected="false" data-tab="script"><b>3</b>Script agent</button>
+    <button role="tab" aria-selected="false" data-tab="approval"><b>4</b>Approval</button>
+  </nav>
 </header>
 
 <main>
-  <section>
-    <div class="sh"><span class="n">1</span><h2>Research agent</h2><span class="sub">Ranked topics with why they scored</span></div>
-    <div id="research" class="muted">Loading…</div>
+  <section class="panel on" id="p-research" role="tabpanel">
+    <div class="intro"><div><h2>What Shoonya's audience cares about right now</h2>
+      <p>Every topic is scored on six factors. Select one to see exactly why it ranks where it does and which posts it came from.</p></div></div>
+    <div id="researchNote"></div>
+    <div class="rgrid">
+      <div class="card rlist" id="rlist"><div class="empty">No research yet. Click "Run research".</div></div>
+      <div class="card rdet" id="rdet"><div class="empty">Select a topic to see why it ranks.</div></div>
+    </div>
   </section>
 
-  <section>
-    <div class="sh"><span class="n">2</span><h2>Competitor agent</h2><span class="sub">What is beating competitors' own averages</span></div>
-    <div id="competitors" class="muted">Loading…</div>
+  <section class="panel" id="p-competitor" role="tabpanel">
+    <div class="intro"><div><h2>What is working on competitor channels</h2>
+      <p>Posts are ranked by how far they beat their own channel's usual views, so big and small channels compare fairly. Select any post to see how its numbers were collected.</p></div></div>
+    <div id="compNote"></div>
+    <div class="how">
+      <div class="h"><b>1</b>Channel list<p>Competitor handles come from the brand config the marketing team approves.</p></div>
+      <div class="h"><b>2</b>Official APIs<p>YouTube Data API and Instagram Graph API return public views, likes and comments.</p></div>
+      <div class="h"><b>3</b>Timestamped snapshots<p>Every collection stores the numbers with the time they were read, so growth can be measured.</p></div>
+      <div class="h"><b>4</b>Viral test<p>A post counts as viral at 2× its channel's median views or engagement.</p></div>
+    </div>
+    <h3 style="font-size:16px;margin-bottom:10px">Formats beating their channel average</h3>
+    <div class="fmts" id="fmts"></div>
+    <h3 style="font-size:16px;margin-bottom:10px">Channels tracked</h3>
+    <div class="chans" id="chans"></div>
+    <h3 style="font-size:16px;margin-bottom:10px">Top competitor posts</h3>
+    <div class="feed" id="feed"><div class="empty">No competitor data yet.</div></div>
   </section>
 
-  <section class="wide" id="scriptBox">
-    <div class="sh"><span class="n">3</span><h2>Script agent</h2><span class="sub" id="scriptSub">Pick a topic and click "Write viral script"</span></div>
-    <div id="script" class="muted">No script yet. Each script uses about 4 short model calls and renders no video.</div>
+  <section class="panel" id="p-script" role="tabpanel">
+    <div class="intro"><div><h2>Script agent</h2>
+      <p>Writes a short-video script from the research topic and the formats winning for competitors. The trace below shows which agent contributed each part.</p></div></div>
+    <div id="scriptArea"><div class="card empty">Pick a topic in Research and click "Write viral script".</div></div>
   </section>
 
-  <section class="wide">
-    <div class="sh"><span class="n">4</span><h2>Waiting for approval</h2><span class="sub">Video, caption and compliance, ready for a human decision</span></div>
-    <div id="pending" class="muted">Loading…</div>
-  </section>
-
-  <section class="wide">
-    <details><summary>Content jobs and agent runs</summary>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:10px">
-        <div id="jobs" class="muted"></div><div id="runs" class="muted"></div>
-      </div>
-    </details>
+  <section class="panel" id="p-approval" role="tabpanel">
+    <div class="intro"><div><h2>Ready for approval</h2>
+      <p>Nothing is published without a person approving it here or in Slack.</p></div></div>
+    <div id="pending"><div class="card empty">Nothing waiting. Make a video from a script first.</div></div>
   </section>
 </main>
-<div id="msg"></div>
+
+<div class="scrim" id="scrim" onclick="closeDrawer()"></div>
+<aside class="drawer" id="drawer" aria-modal="true" role="dialog" aria-label="How this data was collected"></aside>
+<div id="toast" role="status"></div>
 
 <script>
-let KEY = "";
-try { KEY = localStorage.getItem("shoonya_api_key") || ""; } catch (e) {}
-const FACTORS = [["velocity","Momentum"],["audience_fit","Audience fit"],["strategy_fit","Strategy fit"],
-                 ["competitor_proof","Competitor proof"],["question_demand","Questions asked"],["freshness","Freshness"]];
-const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[c]));
-const fmtN = n => n == null ? "–" : n >= 1e6 ? (n/1e6).toFixed(1)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"K" : String(n);
-function toast(t) { const m = document.getElementById("msg"); m.textContent = t; m.style.display = "block"; clearTimeout(m._t); m._t = setTimeout(() => m.style.display = "none", 3800); }
-function setKey() {
-  const k = prompt("Dashboard API key (the API_KEY value from Render, not the Claude key)", KEY);
-  if (k === null) return; KEY = k.trim(); try { localStorage.setItem("shoonya_api_key", KEY); } catch (e) {} load();
-}
+const S = { research:null, comp:null, overview:null, sel:null, draftFor:null, draft:null };
+const COLORS = { velocity:"#2F6FDE", audience_fit:"#12A06A", strategy_fit:"#F2A623", competitor_proof:"#8A3AB9", question_demand:"#E0561C", freshness:"#5B6B80" };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const n = v => v == null ? "–" : v >= 1e6 ? (v/1e6).toFixed(1)+"M" : v >= 1e3 ? (v/1e3).toFixed(1)+"K" : String(v);
+const pfName = p => ({youtube:"YouTube", instagram:"Instagram", reddit:"Reddit", google:"Google", x:"X"}[p] || p);
+const pf = p => `<span class="pf ${esc(p)}">${esc(pfName(p))}</span>`;
+const D = iso => new Date(/Z$|[+-]\d\d:\d\d$/.test(iso) ? iso : iso + "Z");
+const ago = iso => { if (!iso) return "–"; const m = Math.round((Date.now() - D(iso))/60000);
+  return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m/60) + " h ago" : Math.round(m/1440) + " d ago"; };
+const ICON = {
+  eye:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>',
+  heart:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8l1 1.1L12 21l7.8-7.5 1-1.1a5.5 5.5 0 0 0 0-7.8z"/></svg>',
+  chat:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.6 8.6 0 0 1-3.8-.9L3 21l1.9-5.2A8.4 8.4 0 1 1 21 11.5z"/></svg>',
+  play:'<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff"><path d="M8 5v14l11-7z"/></svg>' };
+
+function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 4200); }
 async function api(path, opts = {}) {
-  const r = await fetch(path, { ...opts, headers: { "content-type": "application/json", "X-API-Key": KEY, ...(opts.headers || {}) } });
-  if (r.status === 401 || r.status === 503) { toast("API key needed: click 'API key'"); throw new Error("auth"); }
-  if (!r.ok) { const t = await r.text(); toast(t.slice(0, 180)); throw new Error(t); }
+  const r = await fetch(path, { credentials:"same-origin", ...opts, headers:{ "content-type":"application/json", ...(opts.headers||{}) } });
+  if (r.status === 401) { toast("Open the dashboard with the access link you were sent."); throw new Error("auth"); }
+  if (!r.ok) { let m = await r.text(); try { m = JSON.parse(m).detail || m; } catch (e) {} toast(String(m).slice(0, 200)); throw new Error(m); }
   return r.json();
 }
-async function busy(btn, label, fn) {
-  const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`;
-  try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = old; }
+async function busy(btn, label, fn) { const o = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`; try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = o; } }
+
+document.querySelectorAll("nav.steps button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
+function tab(name) {
+  document.querySelectorAll("nav.steps button").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "p-" + name));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/* ---------- overview + ticker */
+function renderOverview(o) {
+  S.overview = o;
+  document.getElementById("modeLine").textContent = o.sample ? "Live AI on sample social data" : "Live AI on live social data";
+  const pct = Math.min(100, Math.round(o.tokens_today / o.daily_budget * 100));
+  document.getElementById("meter").innerHTML = `AI budget today: <b class="num">${n(o.tokens_today)}</b> of ${n(o.daily_budget)} tokens<i><b style="width:${pct}%"></b></i>`;
+  document.getElementById("lead").innerHTML = o.signals ? `The agents read <span class="num">${o.signals}</span> posts across <span class="num">${o.platforms.length}</span> platforms and <span class="num">${o.competitor_posts}</span> competitor videos.`
+    : "Run the research to see what the audience is talking about today.";
+  document.getElementById("when").textContent = o.last_research ? `Last research ${ago(o.last_research)}. ${o.blocked} topic${o.blocked === 1 ? "" : "s"} blocked by compliance.` : "";
+  document.getElementById("kpis").innerHTML = `<div class="kpi"><span class="num">${o.topics}</span><span>topics ranked</span></div>
+    <div class="kpi"><span class="num">${o.platforms.length}</span><span>platforms read</span></div>
+    <div class="kpi"><span class="num">${o.competitor_posts}</span><span>competitor posts</span></div>`;
+  const items = o.ticker.map(t => `<span class="tk">${pf(t.platform)} ${esc(t.who)} <b class="num">${esc(t.metric)}</b> <em>${esc(t.source)}, ${ago(t.at)}</em></span>`).join("");
+  document.getElementById("ticker").innerHTML = items ? items + items : '<span class="tk">Waiting for the first collection run</span>';
+}
+
+/* ---------- research */
+function ring(pct, size = 130) {
+  const r = size/2 - 10, c = 2 * Math.PI * r, off = c * (1 - pct/100);
+  return `<svg viewBox="0 0 ${size} ${size}" role="img" aria-label="Score ${pct} percent"><circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#EEF1F6" stroke-width="12"/>
+    <circle cx="${size/2}" cy="${size/2}" r="${r}" fill="none" stroke="#F2A623" stroke-width="12" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${off}" transform="rotate(-90 ${size/2} ${size/2})"/>
+    <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" class="num" style="font:700 30px Sora,system-ui,sans-serif;fill:#0E2340">${pct}%</text></svg>`;
+}
+function renderResearch(r) {
+  S.research = r;
+  const list = document.getElementById("rlist");
+  document.getElementById("researchNote").innerHTML = r.blocked.length ? `<div class="notice warn">Blocked by compliance before scoring: ${r.blocked.map(b => esc(b.title)).join("; ")}</div>` : "";
+  if (!r.topics.length) { list.innerHTML = '<div class="empty">No research yet. Click "Run research".</div>'; return; }
+  if (!S.sel || !r.topics.find(t => t.id === S.sel)) S.sel = r.topics[0].id;
+  list.innerHTML = r.topics.map(t => `<div class="ritem ${t.id === S.sel ? "sel" : ""}" tabindex="0" role="button" onclick="selTopic(${t.id})" onkeydown="if(event.key==='Enter')selTopic(${t.id})">
+      <div class="rk">#${t.rank}</div><div><div class="t">${esc(t.title)}</div><div class="sub">${esc(t.pillar)}${t.region ? ", " + esc(t.region) : ""}</div></div>
+      <div class="sc num">${t.why.score_pct}%</div></div>`).join("");
+  renderDetail();
+}
+function selTopic(id) { S.sel = id; renderResearch(S.research); }
+function renderDetail() {
+  const t = S.research.topics.find(x => x.id === S.sel); if (!t) return;
+  const w = t.why, tot = w.factors.reduce((a, f) => a + f.points, 0) || 1;
+  const m = t.competitor_match, tr = t.trend || {};
+  document.getElementById("rdet").innerHTML = `
+    <div class="dhead"><div>
+        <div class="muted">Rank #${t.rank} of ${S.research.topics.length}</div>
+        <h3>${esc(t.title)}</h3>
+        <div class="tags">${t.region ? `<span class="tag region">${esc(t.region)}</span>` : ""}<span class="tag pillar">${esc(t.pillar)}</span>
+          ${t.trend_status === "rising" ? '<span class="tag rise">Rising</span>' : ""}${t.format ? `<span class="tag">${esc(t.format)}</span>` : ""}
+          ${(t.platforms||[]).map(pf).join(" ")}</div>
+        <p class="muted" style="margin:10px 0 0">${esc(t.angle || "")}</p>
+      </div><div class="gauge">${ring(w.score_pct)}<div class="muted">overall score</div></div></div>
+    <div class="why"><h4>Why it ranks #${t.rank}</h4><ol>${w.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
+      ${w.lead ? `<div class="lead-note">Leads #2 by ${w.lead.points} points, mostly on ${esc(w.lead.mainly.toLowerCase())}.</div>` : ""}
+      ${w.risk_points ? `<div class="lead-note" style="color:var(--red)">Compliance risk took off ${w.risk_points} points.</div>` : ""}</div>
+    <div class="muted">How the ${w.score_pct}% is made up (each factor's value × its weight)</div>
+    <div class="stack" role="img" aria-label="Score contributions">${w.factors.map(f => `<span title="${esc(f.label)}: ${f.points} points" style="width:${f.points/tot*100}%;background:${COLORS[f.key]}"></span>`).join("")}</div>
+    <div class="legend">${w.factors.map(f => `<span><i style="background:${COLORS[f.key]}"></i>${esc(f.label)} ${f.points} pts</span>`).join("")}</div>
+    <table class="f"><tr><th>Factor</th><th style="width:38%">Value</th><th>Weight</th><th>Points</th></tr>
+      ${w.factors.map(f => `<tr><td>${esc(f.label)}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meterline"><b style="width:${f.value_pct}%;background:${COLORS[f.key]}"></b></div><span class="num">${f.value_pct}%</span></div></td>
+        <td class="num">${f.weight_pct}%</td><td class="num"><b>${f.points}</b></td></tr>`).join("")}</table>
+    <div class="cols2">
+      <div class="box"><h4>Posts this topic came from</h4>${(t.evidence||[]).map(e => `<div class="src">${pf(e.platform)}<span>${esc((e.title||"").slice(0,90))}</span>
+          <span class="num muted">${n((e.metrics||{}).views || (e.metrics||{}).upvotes || (e.metrics||{}).search_volume || (e.metrics||{}).likes)}</span></div>`).join("") || '<span class="muted">–</span>'}
+        <div class="muted" style="margin-top:6px">Momentum: about ${n(tr.velocity_per_hour)} engagements per hour across ${tr.items || 0} posts.</div></div>
+      <div class="box"><h4>What people are asking</h4>${(t.questions||[]).map(q => `<div class="q">${esc(q)}</div>`).join("") || '<span class="muted">No direct questions found.</span>'}</div>
+    </div>
+    <div class="cols2">
+      <div class="box"><h4>Competitor proof</h4>${m ? `<div class="proof"><div class="x">${m.x_median}×</div><div>${esc(m.hook)}<div class="muted">${pf(m.platform)} ${esc(m.handle)}, ${n(m.views)} views</div></div></div>
+        <div class="row"><button class="sm" onclick="tab('competitor')">See competitor evidence</button></div>` : '<span class="muted">No competitor has proven this angle yet: an open gap.</span>'}</div>
+      <div class="box"><h4>Next step</h4><p class="muted" style="margin:0 0 8px">The script agent combines this research with the competitor formats. About 4 short AI calls; no video is made.</p>
+        <div class="row" style="margin:0"><button class="go" onclick="writeScript(${t.id}, this)">Write viral script</button>
+        ${t.has_draft ? `<button onclick="openDraft(${t.id})">Open script</button>` : ""}</div></div>
+    </div>`;
 }
 async function runResearch(btn) {
-  await busy(btn, "Researching…", async () => { await api("/cycles/research", { method: "POST" }); toast("Research and competitor scan done"); await load(); });
+  await busy(btn, "Researching…", async () => { await api("/cycles/research", { method:"POST" }); toast("Research and competitor scan finished"); await load(); tab("research"); });
 }
+
+/* ---------- competitor */
+function renderComp(c) {
+  S.comp = c;
+  document.getElementById("compNote").innerHTML = c.sample ? `<div class="notice warn">These competitor numbers are sample data from the test setup. The collection, snapshots and viral test are the real pipeline; add the YouTube and Instagram API keys and the same screen fills with live figures from the official APIs.</div>`
+    : `<div class="notice">Live figures from the official platform APIs. Select any post to see the raw record.</div>`;
+  document.getElementById("fmts").innerHTML = c.winning_formats.map(f => `<div class="fmt"><b>${esc(f.format)}</b><span class="num">${f.x_median}×</span>
+     <div class="muted">${pfName(f.platform)}: "${esc((f.example_hook||"").slice(0,60))}"</div></div>`).join("") || '<span class="muted">None yet.</span>';
+  document.getElementById("chans").innerHTML = c.channels.map(ch => `<div class="card chan"><div class="top">
+      <div class="avatar" style="background:${ch.platform === "youtube" ? "var(--yt)" : "var(--ig)"}">${esc(ch.handle.replace(/^@/, "").slice(0,1).toUpperCase())}</div>
+      <div><h4>${esc(ch.handle)}</h4>${pf(ch.platform)}</div></div>
+      <div class="grid3"><div><span>Followers</span><b class="num">${n(ch.followers)}</b></div><div><span>Usual views</span><b class="num">${n(ch.usual_views)}</b></div>
+        <div><span>Viral posts</span><b class="num">${ch.viral}/${ch.posts}</b></div></div>
+      <div class="muted" style="margin-top:8px">Viral above ${n(ch.viral_threshold)}. Collected ${ago(ch.last_collected)}.</div></div>`).join("");
+  document.getElementById("feed").innerHTML = c.posts.map(p => `<button class="tile" onclick="openEvidence(${p.item_id})" aria-label="How this post's numbers were collected">
+      <div class="poster ${esc(p.platform)}"><span class="play">${ICON.play}</span>
+        <span class="xb ${p.viral ? "" : "plain"}">${p.x_median}× usual</span>
+        <div class="hk">${esc(p.hook || p.title)}</div>
+        <div class="by">${esc(p.handle)}</div></div>
+      <div class="metrics"><span>${ICON.eye}${n(p.views)}</span><span>${ICON.heart}${n(p.likes)}</span><span>${ICON.chat}${n(p.comments)}</span></div>
+      <div class="foot">${pfName(p.platform)}${p.format ? ", " + esc(p.format) : ""}. Collected ${ago(p.collected_at)}.</div></button>`).join("") || '<div class="empty">No competitor data yet.</div>';
+}
+function spark(snaps) {
+  const pts = snaps.map(s => s.views ?? s.likes ?? 0); if (!pts.length) return "";
+  const max = Math.max(...pts, 1), min = Math.min(...pts), W = 500, H = 80;
+  const xy = pts.map((v, i) => [pts.length === 1 ? W/2 : i/(pts.length-1)*W, H - 8 - (max === min ? 0.5 : (v-min)/(max-min)) * (H-16)]);
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Collected values over time">
+    <polyline fill="none" stroke="#2F6FDE" stroke-width="3" points="${xy.map(p => p.join(",")).join(" ")}"/>${xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="#2F6FDE"/>`).join("")}</svg>`;
+}
+async function openEvidence(id) {
+  const e = await api("/evidence/" + id); const s = e.source; const m = e.metrics || {};
+  document.getElementById("drawer").innerHTML = `
+    <button class="sm" onclick="closeDrawer()">Close</button>
+    <div style="margin-top:14px">${pf(e.platform)}</div><h3>${esc(e.title)}</h3><div class="muted">${esc(e.author || "")}</div>
+    <div class="metrics" style="padding:12px 0 0"><span>${ICON.eye}${n(m.views)} views</span><span>${ICON.heart}${n(m.likes)} likes</span><span>${ICON.chat}${n(m.comments)} comments</span></div>
+    <div class="notice ${s.mode === "sample" ? "warn" : ""}" style="margin-top:14px">${s.mode === "sample"
+      ? `Sample record from the test setup. In live mode this exact record comes from <b>${esc(s.live_source.name)}</b> (${esc(s.live_source.endpoint)}).`
+      : `Collected from <b>${esc(s.name)}</b>, ${esc(s.endpoint)}.`}</div>
+    <h4 style="margin:16px 0 0;font:600 14px var(--f-display)">How these numbers were collected</h4>
+    <dl class="kv"><dt>Source</dt><dd>${esc(s.mode === "sample" ? s.live_source.name : s.name)}</dd>
+      <dt>API call</dt><dd>${esc(s.mode === "sample" ? s.live_source.endpoint : s.endpoint)}</dd>
+      <dt>Fields read</dt><dd>${esc(((s.mode === "sample" ? s.live_source.fields : s.fields) || []).join(", "))}</dd>
+      <dt>Post ID</dt><dd>${esc(e.external_id)}</dd>
+      <dt>Published</dt><dd>${e.published_at ? D(e.published_at).toLocaleString() : "–"}</dd>
+      <dt>First collected</dt><dd>${e.first_collected ? D(e.first_collected).toLocaleString() : "–"}</dd>
+      <dt>Last collected</dt><dd>${e.last_collected ? D(e.last_collected).toLocaleString() : "–"}</dd>
+      <dt>Viral test</dt><dd>${e.viral_calc ? `${e.viral_calc.x_median}× the channel's median (${esc(e.viral_calc.rule)})` : "–"}</dd>
+      <dt>Original post</dt><dd>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">Open on ${pfName(e.platform)}</a>` : "–"}</dd></dl>
+    ${(s.live_source||s).note ? `<p class="muted">${esc((s.live_source||s).note)}</p>` : ""}
+    <h4 style="margin:12px 0 4px;font:600 14px var(--f-display)">Snapshots (${e.snapshots.length})</h4>${spark(e.snapshots)}
+    <table class="f"><tr><th>Collected at</th><th>Views</th><th>Likes</th><th>Comments</th></tr>
+      ${e.snapshots.map(x => `<tr><td>${D(x.at).toLocaleString()}</td><td class="num">${n(x.views)}</td><td class="num">${n(x.likes)}</td><td class="num">${n(x.comments)}</td></tr>`).join("")}</table>
+    <h4 style="margin:16px 0 4px;font:600 14px var(--f-display)">Raw stored record</h4>
+    <pre class="raw">${esc(JSON.stringify({ platform:e.platform, external_id:e.external_id, metrics:e.metrics, snapshots:e.snapshots }, null, 2))}</pre>`;
+  document.getElementById("scrim").classList.add("on"); document.getElementById("drawer").classList.add("on");
+}
+function closeDrawer() { document.getElementById("scrim").classList.remove("on"); document.getElementById("drawer").classList.remove("on"); }
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDrawer(); });
+
+/* ---------- script */
 async function writeScript(id, btn, instruction) {
-  document.getElementById("scriptSub").textContent = "Writing…";
-  document.getElementById("script").innerHTML = '<span class="spin"></span> Script agent is reading the research and competitor data…';
-  document.getElementById("scriptBox").scrollIntoView({ behavior: "smooth", block: "start" });
-  await busy(btn, "Writing…", async () => {
+  tab("script");
+  document.getElementById("scriptArea").innerHTML = '<div class="card empty"><span class="spin"></span> Reading the research and competitor signals, then writing…</div>';
+  try {
     const q = instruction ? "?instruction=" + encodeURIComponent(instruction) : "";
-    const d = await api(`/topics/${id}/script${q}`, { method: "POST" });
-    renderDraft(id, d); toast("Script ready"); loadResearch();
-  });
+    const d = await api(`/topics/${id}/script${q}`, { method:"POST" });
+    S.draft = d; S.draftFor = id; renderDraft(); toast("Script ready"); refreshResearch();
+  } catch (e) { document.getElementById("scriptArea").innerHTML = '<div class="card empty">The script could not be written. Try again.</div>'; }
 }
-async function showScript(id) {
-  try { renderDraft(id, await api(`/topics/${id}/script`)); document.getElementById("scriptBox").scrollIntoView({ behavior: "smooth" }); } catch (e) {}
-}
-function rewrite(id, btn) { const i = prompt("What should the script agent change?"); if (i) writeScript(id, btn, i); }
-async function makeVideo(id, btn) {
-  await busy(btn, "Rendering video…", async () => {
-    await api("/content-jobs", { method: "POST", body: JSON.stringify({ topic_id: id }) });
-    toast("Video made and sent for approval"); await load();
-    document.getElementById("pending").scrollIntoView({ behavior: "smooth" });
-  });
-}
-function renderDraft(id, d) {
-  const c = d.compliance || {};
+async function openDraft(id) { try { S.draft = await api(`/topics/${id}/script`); S.draftFor = id; renderDraft(); tab("script"); } catch (e) {} }
+function renderDraft() {
+  const d = S.draft, id = S.draftFor, inp = d.inputs || {}, R = inp.research || {}, C = inp.competitor || {}, c = d.compliance || {};
   const blocks = (c.issues || []).filter(i => i.severity === "block");
-  document.getElementById("scriptSub").textContent = d.title || "";
-  const hooks = (d.hook_options || []).map((h, i) => `<div class="hook ${i === 0 ? "best" : ""}"><div>${esc(h.text)}
-      <div class="s">${esc(h.pattern || "")}${i === 0 ? " · chosen" : ""}</div></div><div><i><b style="width:${Math.round((h.score||0)*100)}%"></b></i>
-      <div class="s" style="text-align:right">${(h.score||0).toFixed(2)}</div></div></div>`).join("");
-  const secs = (d.sections || []).map(s => `<div class="sec"><div class="lb">${esc(s.label)}</div>${esc(s.voiceover)}
-      ${s.on_screen ? `<div class="os">On screen: ${esc(s.on_screen)}</div>` : ""}</div>`).join("");
-  document.getElementById("script").innerHTML = `
-    <div class="draft">
-      <div>
-        <div class="muted" style="margin-bottom:4px">Hook options, ranked by the hook scorer</div>${hooks}
-        <div class="muted" style="margin:12px 0 4px">Script · ${esc(d.format_used || "")} · ~${d.duration_sec || 40}s</div>${secs}
+  document.getElementById("scriptArea").innerHTML = `
+    <div class="lineage">
+      <div class="card lin"><h4><span class="dot research"></span>From the research agent</h4><ul>
+        <li>Topic scored <b>${R.score_pct ?? "–"}%</b> in ${esc(R.pillar || "")}${R.region ? ", " + esc(R.region) : ""}</li>
+        ${(R.questions||[]).map(q => `<li>Audience asks: "${esc(q)}"</li>`).join("")}
+        ${(R.sources||[]).length ? `<li>Built on ${R.sources.length} source posts (${[...new Set(R.sources.map(s => pfName(s.platform)))].join(", ")})</li>` : ""}
+        ${(R.keywords||[]).length ? `<li>Keywords: ${esc(R.keywords.join(", "))}</li>` : ""}</ul></div>
+      <div class="arrow" aria-hidden="true">→</div>
+      <div class="card lin center"><h4>Viral script</h4><div style="font:600 16px/1.35 var(--f-display)">${esc(d.hook)}</div>
+        <p class="muted" style="margin:8px 0 0">${esc(d.format_used || "")}, about ${d.duration_sec || 40} seconds</p></div>
+      <div class="arrow" aria-hidden="true">←</div>
+      <div class="card lin"><h4><span class="dot competitor"></span>From the competitor agent</h4><ul>
+        ${(C.winning_formats||[]).map(f => `<li><b>${esc(f.format)}</b> is getting ${f.x_median}× usual views on ${pfName(f.platform)}</li>`).join("")}
+        ${C.matched_post ? `<li>Proof: "${esc(C.matched_post.hook)}" on ${esc(C.matched_post.handle)} got ${C.matched_post.x_median}× usual views</li>` : ""}
+        ${(C.hook_patterns_seen||[]).length ? `<li>Winning hook patterns: ${esc(C.hook_patterns_seen.join(", "))}</li>` : ""}</ul></div>
+    </div>
+    <div class="card" style="padding:16px 18px">
+      <h3 style="font-size:16px;margin-bottom:8px">Which agent shaped each part</h3>
+      <table class="map">${(inp.mapping||[]).map(r => `<tr><td>${esc(r.part)}</td><td><span class="from ${esc(r.from)}">${r.from === "research" ? "Research agent" : r.from === "competitor" ? "Competitor agent" : "Brand rules"}</span></td><td>${esc(r.detail)}</td></tr>`).join("")}</table>
+    </div>
+    <div class="sgrid">
+      <div class="card" style="padding:16px 18px">
+        <h3 style="font-size:16px;margin-bottom:6px">Hook options, ranked</h3>
+        ${(d.hook_options||[]).map((h, i) => `<div class="hook ${i === 0 ? "best" : ""}"><div>${esc(h.text)}<div class="p">${esc(h.pattern || "")}${i === 0 ? ", chosen" : ""}</div></div>
+          <div><div class="meterline" style="height:7px;background:#EEF1F6;border-radius:4px;overflow:hidden"><b style="display:block;height:100%;width:${Math.round((h.score||0)*100)}%;background:var(--saffron)"></b></div><div class="num">${Math.round((h.score||0)*100)}%</div></div></div>`).join("")}
+        <h3 style="font-size:16px;margin:16px 0 4px">Script</h3>
+        ${(d.sections||[]).map(s => `<div class="sec"><small>${esc(s.label)}</small><div>${esc(s.voiceover)}</div>${s.on_screen ? `<div class="os">On screen: ${esc(s.on_screen)}</div>` : ""}</div>`).join("")}
       </div>
-      <div>
-        <div class="muted">Why this can go viral</div>
-        <ul class="why">${(d.why_viral || []).map(w => `<li>${esc(w)}</li>`).join("") || "<li>–</li>"}</ul>
-        <div class="muted" style="margin-top:10px">Compliance check</div>
-        <div>${c.passed ? '<span class="badge ok">Passed</span>' : '<span class="badge bad">Blocked</span>'}
-          <span class="muted">${esc((c.fixed || []).join(", "))}</span></div>
+      <div class="card" style="padding:16px 18px">
+        <h3 style="font-size:16px;margin-bottom:6px">Why it can go viral</h3>
+        <ol style="margin:0;padding-left:20px">${(d.why_viral||[]).map(w => `<li style="margin:5px 0">${esc(w)}</li>`).join("")}</ol>
+        <h3 style="font-size:16px;margin:16px 0 6px">Compliance</h3>
+        ${c.passed ? '<span class="badge ok">Passed</span>' : '<span class="badge no">Blocked</span>'} <span class="muted">${esc((c.fixed||[]).join(", "))}</span>
         ${blocks.length ? `<ul>${blocks.map(b => `<li class="muted">${esc(b.issue)}</li>`).join("")}</ul>` : ""}
-        <div class="muted" style="margin-top:10px">Caption</div>
-        <div class="cap">${esc(d.caption)}\n${esc((d.hashtags || []).join(" "))}</div>
-        <div class="actions">
-          <button class="dark" ${c.passed ? "" : "disabled"} onclick="makeVideo(${id}, this)">Make video + send for approval</button>
-          <button onclick="rewrite(${id}, this)">Rewrite with feedback</button>
-          <button onclick="writeScript(${id}, this)">New version</button>
-        </div>
-        <div class="muted" style="margin-top:6px">Making the video reuses this script, so it costs no extra script calls.</div>
+        <h3 style="font-size:16px;margin:16px 0 6px">Caption</h3><div class="cap">${esc(d.caption)}\n${esc((d.hashtags||[]).join(" "))}</div>
+        <div class="row"><button class="dark" ${c.passed ? "" : "disabled"} onclick="makeVideo(${id}, this)">Make video and send for approval</button>
+          <button onclick="rewrite(${id}, this)">Rewrite with feedback</button></div>
+        <p class="muted">Making the video reuses this script, so no extra script calls are made.</p>
       </div>
     </div>`;
 }
-async function loadResearch() {
-  const r = await api("/research?limit=10");
-  document.getElementById("research").innerHTML = r.topics.length ? r.topics.map(t => {
-    const b = t.breakdown || {};
-    return `<div class="topic"><div class="score" style="--p:${Math.max(0, Math.min(100, t.score*100))}"><span>${t.score.toFixed(2)}</span></div>
-      <div><div class="ttl">${esc(t.title)}</div>
-        <div class="tags">${t.region ? `<span class="tag region">${esc(t.region)}</span>` : ""}<span class="tag pillar">${esc(t.pillar)}</span>
-          ${t.trend_status === "rising" ? '<span class="tag hot">Rising</span>' : ""}${(t.platforms||[]).map(p => `<span class="tag">${esc(p)}</span>`).join("")}
-          ${t.format ? `<span class="tag">${esc(t.format)}</span>` : ""}</div>
-        <div class="bars">${FACTORS.map(([k, l]) => `<div class="bar">${l}<i><b style="width:${Math.round((b[k]||0)*100)}%"></b></i></div>`).join("")}</div>
-        ${t.questions && t.questions[0] ? `<div class="q">People ask: ${esc(t.questions[0])}</div>` : ""}
-        <div class="actions"><button class="small primary" onclick="writeScript(${t.id}, this)">Write viral script</button>
-          ${t.has_draft ? `<button class="small" onclick="showScript(${t.id})">View script</button>` : ""}</div>
-      </div></div>`;
-  }).join("") + (r.blocked.length ? `<div class="muted">Blocked by compliance: ${r.blocked.map(b => esc(b.title)).join("; ")}</div>` : "")
-    : 'No topics yet. Click "Run research + competitor scan".';
+function rewrite(id, btn) { const i = prompt("What should the script agent change?"); if (i) writeScript(id, btn, i); }
+async function makeVideo(id, btn) {
+  await busy(btn, "Making the video…", async () => {
+    await api("/content-jobs", { method:"POST", body: JSON.stringify({ topic_id:id }) });
+    toast("Video made and sent for approval"); await loadApprovals(); tab("approval");
+  });
 }
-async function loadCompetitors() {
-  const c = await api("/competitors?limit=10");
-  const f = c.winning_formats.map(w => `<div class="fmtc"><b>${esc(w.format)}</b><span>${w.x_median}× usual views · ${esc(w.platform)}</span></div>`).join("");
-  document.getElementById("competitors").innerHTML = c.posts.length ? `
-    <div class="muted" style="margin-bottom:6px">Winning formats right now</div><div class="fmt">${f || '<span class="muted">None yet</span>'}</div>
-    <div class="muted">Top competitor posts</div>` + c.posts.map(p => `<div class="post"><div>
-        <div class="hk">${esc(p.hook || p.title)}</div>
-        <div class="stats"><span>${esc(p.handle)} · ${esc(p.platform)}</span><span>${fmtN(p.views)} views</span><span>${fmtN(p.likes)} likes</span>
-          ${p.format ? `<span class="tag">${esc(p.format)}</span>` : ""}</div></div>
-        <div class="x ${p.viral ? "" : "low"}">${p.x_median}×${p.viral ? '<div class="muted">viral</div>' : ""}</div></div>`).join("")
-    : "No competitor data yet.";
+
+/* ---------- approval */
+async function loadApprovals() {
+  const jobs = await api("/content-jobs?limit=15");
+  const pend = jobs.filter(j => j.status === "awaiting_approval");
+  const det = await Promise.all(pend.map(j => api("/content-jobs/" + j.id)));
+  document.getElementById("pending").innerHTML = det.length ? det.map(d => `<div class="card job">
+      <video controls preload="metadata" src="/media/${d.final_video ? d.final_video.split(/media[\\/]/).pop() : ""}"></video>
+      <div><h3 style="font-size:17px">${esc(d.script.title)}</h3><p><b>Hook:</b> ${esc(d.script.hook)}</p><div class="cap">${esc(d.caption)}</div>
+        <textarea id="fb-${d.id}" placeholder="Feedback for the agents (optional)" style="margin-top:10px"></textarea>
+        <div class="row"><button class="dark" onclick="decide('${d.id}','approve',null,this)">Approve</button>
+          <button onclick="decide('${d.id}','reject','script',this)">Fix script</button><button onclick="decide('${d.id}','reject','video',this)">Fix video</button>
+          <button class="danger" onclick="decide('${d.id}','reject','compliance',this)">Compliance issue</button></div></div></div>`).join("")
+    : '<div class="card empty">Nothing waiting. Make a video from a script first.</div>';
 }
-async function loadRest() {
-  const [jobs, runs] = await Promise.all([api("/content-jobs?limit=15"), api("/agent-runs?limit=15")]);
-  document.getElementById("jobs").innerHTML = jobs.length ? `<table><tr><th>Status</th><th>Job</th></tr>${jobs.map(j =>
-    `<tr><td><span class="pill ${j.status}">${esc(j.status)}</span></td><td>${esc(j.title)}</td></tr>`).join("")}</table>` : "No jobs yet.";
-  document.getElementById("runs").innerHTML = `<table><tr><th>Agent</th><th>Status</th><th>Tokens</th></tr>${runs.map(r =>
-    `<tr><td>${esc(r.agent)}</td><td>${esc(r.status)}${r.error ? ` <span class="muted">${esc(r.error.slice(0,80))}</span>` : ""}</td><td>${r.llm_tokens}</td></tr>`).join("")}</table>`;
-  const pending = jobs.filter(j => j.status === "awaiting_approval");
-  const details = await Promise.all(pending.map(j => api("/content-jobs/" + j.id)));
-  document.getElementById("pending").innerHTML = details.length ? details.map(d => `
-    <div class="job"><video controls preload="metadata" src="/media/${d.final_video ? d.final_video.split(/media[\\/]/).pop() : ""}"></video>
-      <div><div class="ttl">${esc(d.script.title)}</div><p><b>Hook:</b> ${esc(d.script.hook)}</p>
-        <div class="cap">${esc(d.caption)}</div>
-        <textarea id="fb-${d.id}" placeholder="Feedback for the agents (optional)" style="margin-top:8px"></textarea>
-        <div class="actions"><button class="dark" onclick="decide('${d.id}','approve')">Approve</button>
-          <button onclick="decide('${d.id}','reject','script')">Fix script</button>
-          <button onclick="decide('${d.id}','reject','video')">Fix video</button>
-          <button class="warn" onclick="decide('${d.id}','reject','compliance')">Compliance issue</button></div></div></div>`).join("")
-    : "Nothing waiting. Write a script, then click \"Make video\".";
-}
-async function decide(id, decision, category) {
+async function decide(id, decision, category, btn) {
   const fb = document.getElementById("fb-" + id)?.value || null;
-  toast(decision === "approve" ? "Approving…" : "Sending back to the agents…");
-  await api(`/content-jobs/${id}/decision`, { method: "POST", body: JSON.stringify({ decision, category, feedback: fb, reviewer: "dashboard" }) });
-  toast(decision === "approve" ? "Approved and scheduled" : "Revised version ready"); load();
+  await busy(btn, decision === "approve" ? "Approving…" : "Revising…", async () => {
+    await api(`/content-jobs/${id}/decision`, { method:"POST", body: JSON.stringify({ decision, category, feedback: fb, reviewer:"dashboard" }) });
+    toast(decision === "approve" ? "Approved and scheduled" : "Revised version ready for review"); await loadApprovals();
+  });
 }
+
+async function refreshResearch() { renderResearch(await api("/research?limit=12")); }
 async function load() {
-  try { const h = await (await fetch("/health")).json();
-    document.getElementById("mode").textContent = h.llm === "live" ? "Live Claude" : "Mock mode";
-    document.getElementById("approvalMode").textContent = h.approval === "SlackNotifier" ? "Slack approvals on" : "Dashboard approvals";
-  } catch (e) {}
-  try { await Promise.all([loadResearch(), loadCompetitors(), loadRest()]); } catch (e) { if (e.message !== "auth") console.error(e); }
+  try {
+    const [o, r, c] = await Promise.all([api("/overview"), api("/research?limit=12"), api("/competitors?limit=18")]);
+    renderOverview(o); renderResearch(r); renderComp(c); loadApprovals();
+  } catch (e) { if (e.message !== "auth") console.error(e); }
 }
 load();
 </script>
