@@ -21,11 +21,12 @@ from langgraph.types import Command, interrupt
 from sqlalchemy import select
 
 from . import integrations
-from .agents import analytics, approval, competitor, orchestrator, research, script, video
+from .agents import analytics, approval, competitor, orchestrator, questions, research, script, video
 from .brand import Brand, get_brand
 from .db import init_db, session_scope, track_run
+from . import freshness
 from .llm import LLM
-from .models import Approval, ContentJob, Hook, RawItem, Topic, Video
+from .models import Approval, ContentJob, Hook, PublishedContent, RawItem, Topic, Video
 from .settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
@@ -66,6 +67,7 @@ class Pipeline:
         self.brand = brand or get_brand()
         init_db()
         self.llm = LLM(self.settings)
+        self.calendar = freshness.MarketCalendar(self.settings.market_holidays or self.brand.market_holidays)
         self.research_sources = integrations.research_sources(self.settings, self.brand)
         self.competitor_sources = integrations.competitor_sources(self.settings, self.brand)
         self.publishers = integrations.publishers(self.settings, self.brand)
@@ -90,6 +92,12 @@ class Pipeline:
     def close(self) -> None:
         if self._pool is not None:
             self._pool.close()
+        fetcher = getattr(integrations, "_FETCHER", None)
+        if fetcher is not None:
+            fetcher.close()
+
+    def session_now(self, now: datetime | None = None):
+        return self.calendar.session(now)
 
     # ------------------------------------------------------------------ helpers
     def _tokens(self, record: dict, before: int) -> None:
@@ -107,8 +115,14 @@ class Pipeline:
             ("competitor.track", lambda s: competitor.track(s, self.competitor_sources, self.brand)),
             ("competitor.virality", lambda s: competitor.score_virality(s)),
             ("competitor.format_decoder", lambda s: competitor.decode_formats(s, self.llm, self.brand)),
-            ("researcher.trend_analyst", lambda s: research.analyze_trends(s, self.llm, self.brand)),
-            ("researcher.topic_ranker", lambda s: research.rank_topics(s, self.llm, self.brand)),
+            ("researcher.question_miner", lambda s: questions.collect(
+                s, self.competitor_sources.get("youtube"), self.brand)
+             if self.settings.youtube_comments_enabled else 0),
+            ("researcher.trend_analyst", lambda s: research.analyze_trends(
+                s, self.llm, self.brand, calendar=self.calendar)),
+            ("researcher.topic_ranker", lambda s: research.rank_topics(
+                s, self.llm, self.brand, calendar=self.calendar)),
+            ("researcher.expiry", lambda s: research.expire_topics(s)),
         ]
         for name, fn in steps:
             before = self.llm.tokens_used
@@ -126,9 +140,26 @@ class Pipeline:
         return [self.start_job(t) for t in topic_ids]
 
     def publish_due(self, now: datetime | None = None) -> dict:
+        """Nothing goes out without being re-checked against the newest research first."""
+        now = now or datetime.now(timezone.utc)
+        held = []
+        with session_scope() as s:
+            due = sorted({r.job_id for r in s.scalars(select(PublishedContent).where(
+                PublishedContent.status == "scheduled", PublishedContent.scheduled_for <= now)).all()})
+        for job_id in due:
+            with session_scope() as s:
+                job = s.get(ContentJob, job_id)
+                if (job.revalidation or {}).get("accepted_at"):
+                    continue                       # a reviewer already looked at this and said go
+            verdict = self.revalidate(job_id, now)
+            if not verdict["ok"]:
+                held.append({"job_id": job_id, "issues": verdict.get("issues", [])})
+        hold = {h["job_id"] for h in held}
         with track_run("approval.auto_uploader") as rec, session_scope() as s:
-            res = approval.publish_due(s, self.publishers, self.storage, now)
+            res = approval.publish_due(s, self.publishers, self.storage, now, hold=hold)
             rec["items_out"] = res["published"]
+        if held:
+            res = {**res, "held_for_reapproval": held}
         return res
 
     def analytics_cycle(self, now: datetime | None = None) -> dict:
@@ -161,11 +192,46 @@ class Pipeline:
         hooks = script.score_hooks(self.llm, self.brand, script.generate_hooks(self.llm, self.brand, topic, library),
                                    library)
         draft = script.write_script(self.llm, self.brand, topic, hooks[0], script.style_examples(s, self.brand),
-                                    instruction, previous, self.winning_formats(s))
+                                    instruction, previous, self.winning_formats(s),
+                                    session=self.calendar.session().describe())
         draft["hook_options"] = [{"text": h["text"], "pattern": h.get("pattern"), "score": h["score"]} for h in hooks]
         draft["inputs"] = self._lineage(s, topic, hooks[0], draft)
         draft["compliance"] = script.compliance_check(self.llm, self.brand, draft)
+        draft["freshness"] = self._freshness_of(topic, draft)
         return draft
+
+    def _freshness_of(self, topic: Topic, draft: dict, now: datetime | None = None) -> dict:
+        """Is this script still true? Checked against the research it was built from, not against a date."""
+        spoken = " ".join(sec.get("voiceover", "") for sec in draft.get("sections", []))
+        text = f"{draft.get('hook', '')} {spoken} {draft.get('caption', '')}"
+        sources = [{"published_at": e.get("published_at"), "title": e.get("title"),
+                    "summary": (e.get("metrics") or {}).get("source_name", "")}
+                   for e in ((topic.evidence or {}).get("top_items") or [])]
+        check = freshness.check_script(script_text=text, sources=sources, at=now,
+                                       calendar=self.calendar, category=topic.category)
+        out = check.as_dict()
+        out["session"] = self.calendar.session(now).as_dict()
+        return out
+
+    def revalidate(self, job_id: str, now: datetime | None = None) -> dict:
+        """Run before publishing. A script written at 11 AM may be wrong by 2 PM."""
+        now = now or datetime.now(timezone.utc)
+        with session_scope() as s:
+            job = s.get(ContentJob, job_id)
+            if job is None:
+                raise ValueError("job not found")
+            topic = s.get(Topic, job.topic_id)
+            check = self._freshness_of(topic, job.script or {}, now) if topic else {}
+            previous = (job.freshness or {}).get("severity", "none")
+            changed = check.get("severity") != previous
+            job.revalidated_at = now
+            job.revalidation = {"checked_at": now.isoformat(), "was": previous,
+                                "now": check.get("severity"), "issues": check.get("issues", []),
+                                "changed": changed}
+            if check.get("severity") == "block" and job.status in ("scheduled", "approved", "awaiting_approval"):
+                job.status = "needs_reapproval"
+                self._log(job, "revalidation_failed", issues=check.get("issues", []))
+            return {"job_id": job_id, "ok": check.get("severity") != "block", **job.revalidation}
 
     def _lineage(self, s, topic: Topic, hook: dict, draft: dict) -> dict:
         """Records which research and competitor signals the script used, so reviewers can trace it."""
@@ -234,8 +300,22 @@ class Pipeline:
     def decide(self, job_id: str, decision: Literal["approve", "reject"], category: str | None = None,
                feedback: str | None = None, reviewer: str | None = None) -> str:
         cfg = self._config(job_id)
+        with session_scope() as s:
+            job = s.get(ContentJob, job_id)
+            if job is None:
+                raise ValueError(f"job {job_id} not found")
+            # A job held back by re-validation goes to the reviewer again, with its
+            # scheduled slots put back so an approval re-releases them.
+            reopened = job.status == "needs_reapproval"
+            if reopened:
+                job.status = "awaiting_approval"
+                self._log(job, "reopened_for_reapproval", reason="research changed since it was written")
+            if decision == "approve" and (reopened or (job.revalidation or {}).get("now") == "block"):
+                # The reviewer saw the staleness warning and accepted it: recorded, and not re-raised.
+                job.revalidation = {**(job.revalidation or {}), "accepted_by": reviewer or "unknown",
+                                    "accepted_at": datetime.now(timezone.utc).isoformat()}
         snapshot = self.graph.get_state(cfg)
-        if not snapshot.next:
+        if reopened or not snapshot.next:
             # No checkpoint (process restarted without durable checkpoints): rebuild the paused state
             # from the database, since everything before approval is already stored on the job.
             with session_scope() as s:
@@ -293,7 +373,12 @@ class Pipeline:
             s.add(hook_row)
             s.flush()
             job.script, job.hook_id = draft, hook_row.id
-            self._log(job, "script_written", hook=best["text"], instruction=st.get("instruction"))
+            check = draft.get("freshness") or self._freshness_of(topic, draft)
+            job.freshness = check
+            until = check.get("valid_until")
+            job.valid_until = datetime.fromisoformat(until) if isinstance(until, str) and until else None
+            self._log(job, "script_written", hook=best["text"], instruction=st.get("instruction"),
+                      freshness=check.get("severity"))
             rec["items_out"] = 1
             self._tokens(rec, before)
         return {"instruction": None}

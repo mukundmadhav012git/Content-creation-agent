@@ -93,7 +93,14 @@ class Trend(Base):
     questions: Mapped[list] = mapped_column(JSON, default=list)
     region: Mapped[str | None] = mapped_column(String(64), nullable=True)   # estimated from post language/content
     velocity: Mapped[float] = mapped_column(Float, default=0.0)
+    velocity_prev: Mapped[float | None] = mapped_column(Float, nullable=True)   # last run, for acceleration
     engagement: Mapped[float] = mapped_column(Float, default=0.0)
+    lifecycle: Mapped[str] = mapped_column(String(16), default="emerging")      # see scoring.LIFECYCLES
+    lifecycle_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str] = mapped_column(String(24), default="news")           # freshness.POLICIES key
+    event_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)   # when it actually happened
+    freshness: Mapped[dict] = mapped_column(JSON, default=dict)
+    sources_count: Mapped[int] = mapped_column(Integer, default=0)              # independent outlets saying it
     first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
@@ -152,6 +159,15 @@ class Topic(Base):
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)   # research pack for the Script group
     status: Mapped[str] = mapped_column(String(16), default="candidate")  # candidate|selected|rejected|scripted|published|expired
     rejection_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    category: Mapped[str] = mapped_column(String(24), default="news")      # freshness.POLICIES key
+    lifecycle: Mapped[str] = mapped_column(String(16), default="emerging")
+    why_now: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audience: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    platform_fit: Mapped[list] = mapped_column(JSON, default=list)          # ["youtube_shorts", "instagram_reels"]
+    language: Mapped[str] = mapped_column(String(16), default="hinglish")
+    valid_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    publish_window: Mapped[dict] = mapped_column(JSON, default=dict)
+    confidence: Mapped[float] = mapped_column(Float, default=1.0)           # share of factors that had data
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
@@ -171,6 +187,10 @@ class ContentJob(Base):
     caption: Mapped[str | None] = mapped_column(Text, nullable=True)
     revisions: Mapped[int] = mapped_column(Integer, default=0)
     history: Mapped[list] = mapped_column(JSON, default=list)
+    freshness: Mapped[dict] = mapped_column(JSON, default=dict)      # freshness.ScriptCheck at generation time
+    valid_until: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    revalidated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    revalidation: Mapped[dict] = mapped_column(JSON, default=dict)   # what changed since it was written
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, onupdate=utcnow)
 
@@ -223,3 +243,35 @@ class AgentRun(Base):
     llm_tokens: Mapped[int] = mapped_column(Integer, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     details: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class AudienceQuestion(Base):
+    """A real question a viewer asked, kept in their own words."""
+
+    __tablename__ = "audience_questions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(128), unique=True)
+    platform: Mapped[str] = mapped_column(String(32), default="youtube")
+    text: Mapped[str] = mapped_column(Text)
+    normalised: Mapped[str | None] = mapped_column(Text, nullable=True)
+    likes: Mapped[int] = mapped_column(Integer, default=0)
+    asked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    source_item_id: Mapped[int | None] = mapped_column(ForeignKey("raw_items.id"), nullable=True)
+    source_handle: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    collected_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class SourceHealth(Base):
+    """Whether each research feed answered on the last run. An empty feed is an error,
+    not an absence of news, so the dashboard has to be able to say which ones were silent."""
+
+    __tablename__ = "source_health"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    name: Mapped[str] = mapped_column(String(128), unique=True)
+    platform: Mapped[str] = mapped_column(String(32))
+    ok: Mapped[bool] = mapped_column(Boolean, default=True)
+    items: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_success_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    checked_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

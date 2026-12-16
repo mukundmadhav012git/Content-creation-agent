@@ -7,11 +7,13 @@ from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .models import AgentRun, MetricSnapshot, RawItem, ScoringWeights, Topic, Trend, Video
+from .models import (AgentRun, AudienceQuestion, ContentJob, MetricSnapshot, RawItem,
+                     ScoringWeights, SourceHealth, Topic, Trend, Video)
 
 FACTOR_LABELS = {
-    "velocity": "Momentum", "audience_fit": "Audience fit", "strategy_fit": "Strategy fit",
-    "competitor_proof": "Competitor proof", "question_demand": "Questions asked", "freshness": "Freshness",
+    "momentum": "Momentum", "audience_demand": "Audience demand", "freshness": "Freshness",
+    "strategy_fit": "Strategy fit", "competitor_proof": "Competitor proof",
+    "originality": "Originality", "corroboration": "Corroboration",
 }
 
 # Where each platform's numbers come from in live mode (shown as evidence next to every figure).
@@ -64,42 +66,58 @@ def explain_topic(t: Topic, weights: dict, risk_penalty: float, rank: int, runne
     trend = ev.get("trend") or {}
     match = ev.get("competitor_match")
     qs = ev.get("questions") or []
+    # The composite scorer re-normalises weights over whichever factors had data, so the
+    # shares it recorded are the ones to show rather than the configured ones.
+    detail = (b.get("detail") or {}).get("factors") or {}
     factors = []
     for key, label in FACTOR_LABELS.items():
-        v = float(b.get(key, 0) or 0)
-        w = float(weights.get(key, 0) or 0)
-        factors.append({"key": key, "label": label, "value_pct": _pct(v), "weight_pct": _pct(w),
-                        "points": round(w * v * 100, 1)})
+        d = detail.get(key) or {}
+        v = d.get("value") if d.get("value") is not None else b.get(key)
+        if v is None:
+            factors.append({"key": key, "label": label, "value_pct": None, "weight_pct": 0,
+                            "points": 0.0, "missing": True})
+            continue
+        w = d.get("weight") if d.get("weight") is not None else float(weights.get(key, 0) or 0)
+        factors.append({"key": key, "label": label, "value_pct": _pct(float(v)), "weight_pct": _pct(float(w)),
+                        "points": round(float(w) * float(v) * 100, 1), "missing": False})
     factors.sort(key=lambda f: f["points"], reverse=True)
 
     def reason(f: dict) -> str:
         k, v = f["key"], f["value_pct"]
-        if k == "velocity":
+        if k == "momentum":
             return (f"Momentum {v}%: engagement is growing by about {trend.get('velocity_per_hour', 0):,} per hour "
                     f"across {len(trend.get('platforms') or [])} platforms.")
         if k == "competitor_proof":
             return (f"Competitor proof {v}%: a similar post on {match['handle']} ({match['platform']}) got "
                     f"{match['x_median']}× that channel's usual views." if match else
                     f"Competitor proof {v}%: no competitor has proven this angle yet, so it is an open gap.")
-        if k == "question_demand":
-            return (f"Questions asked {v}%: {len(qs)} real audience questions, for example \"{qs[0]}\"." if qs else
-                    f"Questions asked {v}%: few direct questions found.")
+        if k == "audience_demand":
+            themes = ev.get("audience_themes") or []
+            if themes:
+                return (f"Audience demand {v}%: {themes[0]['count']} viewers asked about "
+                        f"{themes[0]['theme'].lower()} in the tracked comment sections.")
+            return (f"Audience demand {v}%: {len(qs)} real audience questions, for example \"{qs[0]}\"." if qs else
+                    f"Audience demand {v}%: few direct questions found.")
+        if k == "originality":
+            return (f"Originality {v}%: {ev.get('trend', {}).get('reason') or 'few competitors have covered it'}.")
+        if k == "corroboration":
+            return (f"Corroboration {v}%: {trend.get('outlets', 1)} independent sources carried this.")
         if k == "strategy_fit":
             return f"Strategy fit {v}%: the {t.pillar} pillar is {'behind' if v >= 50 else 'close to'} its planned share."
-        if k == "audience_fit":
-            return f"Audience fit {v}%: rated against Shoonya's audience of first-time investors and active traders."
-        return (f"Freshness {v}%: Shoonya has not covered this in the last 14 days." if v >= 50 else
+        return (f"Freshness {v}%: {(ev.get('freshness') or {}).get('reason') or 'plenty of life left'}." if v >= 50 else
                 f"Freshness {v}%: a similar topic was covered recently.")
 
     risk = float(b.get("risk", 0) or 0)
     lead = None
     if runner_up is not None and rank == 1:
         rb = runner_up.score_breakdown or {}
-        gaps = sorted(((float(weights.get(k, 0)) * (float(b.get(k, 0) or 0) - float(rb.get(k, 0) or 0)), k)
+        gaps = sorted(((float(weights.get(k, 0) or 0) * (float(b.get(k) or 0) - float(rb.get(k) or 0)), k)
                        for k in FACTOR_LABELS), reverse=True)
         lead = {"points": round((t.score_total - runner_up.score_total) * 100, 1),
                 "mainly": FACTOR_LABELS[gaps[0][1]], "over": runner_up.title}
-    return {"score_pct": _pct(t.score_total), "factors": factors, "reasons": [reason(f) for f in factors[:3]],
+    usable = [f for f in factors if not f.get("missing")]
+    return {"score_pct": _pct(t.score_total), "factors": factors,
+            "reasons": (t.evidence or {}).get("reasons") or [reason(f) for f in usable[:3]],
             "risk_points": round(risk_penalty * risk * 100, 1), "lead": lead}
 
 
@@ -121,11 +139,63 @@ def research_view(s: Session, limit: int = 12) -> dict:
             "competitor_match": ev.get("competitor_match"), "trend": ev.get("trend"),
             "has_draft": bool(ev.get("draft")),
             "why": explain_topic(t, weights, penalty, i + 1, topics[1] if len(topics) > 1 else None),
+            # time awareness and the copy a marketer reads before deciding
+            "category": t.category, "category_label": FRESH_LABELS.get(t.category, t.category),
+            "lifecycle": t.lifecycle, "lifecycle_note": LIFECYCLES.get(t.lifecycle, ""),
+            "why_now": t.why_now, "audience": t.audience, "language": t.language,
+            "platform_fit": t.platform_fit or [], "publish_window": t.publish_window or {},
+            "valid_until": t.valid_until.isoformat() if t.valid_until else None,
+            "expires_in_h": (round((t.valid_until - datetime.now(timezone.utc)).total_seconds() / 3600, 1)
+                             if t.valid_until else None),
+            "confidence": t.confidence, "badges": badges(t),
+            "freshness": ev.get("freshness") or {}, "session": ev.get("session") or {},
+            "audience_themes": ev.get("audience_themes") or [],
+            "reasons_plain": ev.get("reasons") or [],
         })
-    blocked = s.scalars(select(Topic).where(Topic.status == "rejected")).all()
+    blocked = s.scalars(select(Topic).where(Topic.status.in_(["rejected", "expired"]))
+                        .order_by(Topic.id.desc()).limit(12)).all()
     return {"topics": out, "weights": {FACTOR_LABELS.get(k, k): _pct(v) for k, v in weights.items()},
             "weights_version": w.version if w else None,
-            "blocked": [{"title": b.title, "reason": b.rejection_reason} for b in blocked]}
+            "blocked": [{"title": b.title, "reason": b.rejection_reason, "status": b.status} for b in blocked]}
+
+
+FRESH_LABELS = {"live_market": "Live market data", "session_move": "Today's session", "breaking": "Breaking",
+                "news": "News", "social_trend": "Social trend", "viral": "Viral opportunity",
+                "questions": "Audience question", "competitor": "Competitor", "regulatory": "Regulatory",
+                "evergreen": "Evergreen"}
+
+LIFECYCLES = {"emerging": "Starting to move. Few people have covered it.",
+              "trending": "Growing fast right now.", "peaking": "At its busiest; publish today or miss it.",
+              "saturated": "Everyone has covered it already.",
+              "resurgent": "An older subject people are asking about again.",
+              "evergreen": "Steady demand that does not expire.", "fading": "Interest is dropping."}
+
+
+def badges(t: Topic) -> list[dict]:
+    """The small labels on a recommendation card, each with the fact behind it."""
+    out = []
+    life = {"emerging": ("Emerging opportunity", "good"), "trending": ("Trending now", "good"),
+            "peaking": ("Peaking", "warn"), "resurgent": ("Trending again", "good"),
+            "evergreen": ("Evergreen", "calm"), "saturated": ("Saturated", "mute"),
+            "fading": ("Fading", "mute")}.get(t.lifecycle)
+    if life:
+        out.append({"label": life[0], "tone": life[1]})
+    if t.category in ("session_move", "breaking", "live_market"):
+        out.append({"label": "Time-sensitive", "tone": "warn"})
+    until = t.valid_until
+    if until:
+        left = (until - datetime.now(timezone.utc)).total_seconds() / 3600
+        if left < 0:
+            out.append({"label": "Expired", "tone": "bad"})
+        elif left < 6:
+            out.append({"label": f"{round(left)} h left", "tone": "warn"})
+    if t.compliance_risk == "review":
+        out.append({"label": "Needs verification", "tone": "warn"})
+    if (t.evidence or {}).get("audience_themes"):
+        out.append({"label": "High audience demand", "tone": "good"})
+    if t.confidence is not None and t.confidence < 0.7:
+        out.append({"label": "Partial data", "tone": "mute"})
+    return out
 
 
 def competitor_view(s: Session, limit: int = 18, names: dict[str, str] | None = None) -> dict:
@@ -218,19 +288,91 @@ def overview(s: Session, daily_budget: int, connections: list[dict] | None = Non
 
 def connections(research_sources, competitor_sources) -> list[dict]:
     """What each platform is reading right now, so the dashboard never overstates what is real."""
+    LABELS = {"RSSSource": "Publisher RSS", "ExchangeSource": "NSE archive RSS",
+              "GoogleTrendsSource": "Google Trends RSS (India)", "WikipediaDemandSource": "Wikimedia pageviews",
+              "GoogleNewsSource": "Google News RSS", "YouTubeFeedClient": "Public channel feeds (no key)",
+              "YouTubeClient": "YouTube Data API v3"}
+
     def mode(src) -> tuple[str, str]:
         name = type(src).__name__
         if name.startswith("Mock"):
             return "sample", "Sample data"
-        if name == "YouTubeFeedClient":
-            return "live", "Public channel feeds (no key)"
-        return "live", SOURCES.get(src.platform, {}).get("name", name)
+        if name == "GoogleNewsSource" and not getattr(src, "enabled", False):
+            return "off", "Off pending a legal view on its terms"
+        return "live", LABELS.get(name) or SOURCES.get(getattr(src, "platform", ""), {}).get("name", name)
 
+    PRETTY = {"news": "News sites", "exchange": "NSE", "regulator": "SEBI / RBI",
+              "google": "Google Trends", "wikipedia": "Wikipedia", "google_news": "Google News",
+              "youtube": "YouTube", "instagram": "Instagram", "x": "X"}
     out = []
-    for platform in ["youtube", "instagram", "reddit", "x", "google"]:
+    for platform in ["youtube", "news", "exchange", "regulator", "google", "wikipedia", "instagram", "x"]:
         r = next((x for x in research_sources if x.platform == platform), None)
         c = competitor_sources.get(platform)
         src = r or c
         m, label = mode(src) if src else ("off", "Not connected")
-        out.append({"platform": platform, "mode": m, "label": label})
+        out.append({"platform": platform, "name": PRETTY.get(platform, platform.title()),
+                    "mode": m, "label": label})
+    if any(getattr(x, "platform", "") == "google_news" for x in list(research_sources)):
+        src = next(x for x in research_sources if getattr(x, "platform", "") == "google_news")
+        m, label = mode(src)
+        out.append({"platform": "google_news", "name": PRETTY["google_news"], "mode": m, "label": label})
     return out
+
+
+def source_status(s: Session) -> list[dict]:
+    """Which feeds answered on the last run. A silent feed is reported, never hidden."""
+    rows = s.scalars(select(SourceHealth).order_by(SourceHealth.platform, SourceHealth.name)).all()
+    out = []
+    for r in rows:
+        out.append({"name": r.name, "platform": r.platform, "ok": bool(r.ok), "items": r.items,
+                    "detail": r.detail, "status": r.status,
+                    "checked_at": r.checked_at.isoformat() if r.checked_at else None,
+                    "last_success_at": r.last_success_at.isoformat() if r.last_success_at else None})
+    return out
+
+
+def question_view(s: Session, limit: int = 40) -> dict:
+    """What viewers are actually asking, newest and most-liked first."""
+    rows = s.scalars(select(AudienceQuestion).order_by(AudienceQuestion.likes.desc()).limit(limit)).all()
+    total = len(s.scalars(select(AudienceQuestion.id)).all())
+    return {"total": total,
+            "questions": [{"text": q.text, "likes": q.likes, "channel": q.source_handle,
+                           "asked_at": q.asked_at.isoformat() if q.asked_at else None,
+                           "platform": q.platform} for q in rows]}
+
+
+def today_view(s: Session, session_info: dict, limit: int = 6) -> dict:
+    """The first screen: what is worth doing in the next few hours, and what needs a person."""
+    now = datetime.now(timezone.utc)
+    topics = s.scalars(select(Topic).where(Topic.status == "candidate")
+                       .order_by(Topic.score_total.desc()).limit(40)).all()
+
+    def urgency(t: Topic) -> tuple:
+        left = ((t.valid_until - now).total_seconds() / 3600) if t.valid_until else 9_999
+        return (0 if t.category in ("session_move", "breaking", "live_market") else 1, left, -t.score_total)
+
+    ordered = sorted(topics, key=urgency)
+    waiting = s.scalars(select(ContentJob).where(
+        ContentJob.status.in_(["awaiting_approval", "needs_reapproval"]))).all()
+    expiring = [t for t in topics if t.valid_until and 0 < (t.valid_until - now).total_seconds() / 3600 <= 8]
+    sources = source_status(s)
+    silent = [x for x in sources if not x["ok"]]
+    return {
+        "session": session_info,
+        "headline": ordered[0].title if ordered else None,
+        "do_now": [{"id": t.id, "title": t.title, "why_now": t.why_now, "category": t.category,
+                    "lifecycle": t.lifecycle, "score": round(t.score_total, 3),
+                    "window": (t.publish_window or {}).get("when"),
+                    "platforms": t.platform_fit or [], "badges": badges(t)}
+                   for t in ordered[:limit]],
+        "needs_you": [{"job_id": j.id, "status": j.status,
+                       "title": (j.script or {}).get("title") or "",
+                       "reason": ("research changed since it was written"
+                                  if j.status == "needs_reapproval" else "waiting for approval"),
+                       "issues": (j.revalidation or {}).get("issues", [])} for j in waiting],
+        "expiring_soon": [{"id": t.id, "title": t.title,
+                           "hours_left": round((t.valid_until - now).total_seconds() / 3600, 1)}
+                          for t in expiring],
+        "sources": {"total": len(sources), "silent": len(silent),
+                    "silent_names": [x["name"] for x in silent][:6]},
+    }

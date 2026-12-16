@@ -54,6 +54,7 @@ class Brand(BaseModel):
     posting: dict[str, Any] = Field(default_factory=dict)
     approval: dict[str, Any] = Field(default_factory=dict)
     scoring: dict[str, Any] = Field(default_factory=dict)
+    market_calendar: dict[str, Any] = Field(default_factory=dict)   # {holidays: [YYYY-MM-DD, ...]}
 
     @model_validator(mode="after")
     def _check(self) -> "Brand":
@@ -65,6 +66,12 @@ class Brand(BaseModel):
         return self
 
     # ---- convenience accessors -------------------------------------------------
+    @property
+    def market_holidays(self) -> list[str] | None:
+        """Official NSE holidays, when the marketing team has pasted this year's list in."""
+        days = self.market_calendar.get("holidays") or []
+        return [str(d) for d in days] or None
+
     @property
     def name(self) -> str:
         return self.brand["name"]

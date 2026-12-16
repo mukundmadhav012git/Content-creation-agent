@@ -207,6 +207,43 @@
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:30; font-size:14px; }
   .empty { padding:30px; text-align:center; color:var(--slate); }
 
+  .sess { display:inline-flex; align-items:center; gap:7px; font-size:12.5px; color:#C9D4E3;
+          background:var(--ink2); border-radius:20px; padding:4px 12px; }
+  .sess i { width:8px; height:8px; border-radius:50%; background:#2BD48A; }
+  .sess.shut i { background:#8EA0B8; } .sess.pre i { background:var(--saffron); }
+  .badges { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
+  .bdg { font-size:11.5px; font-weight:700; border-radius:20px; padding:3px 10px; }
+  .bdg.good { background:var(--green-soft); color:#0D6E49; }
+  .bdg.warn { background:var(--saffron-soft); color:#7A5200; }
+  .bdg.bad  { background:var(--red-soft); color:var(--red); }
+  .bdg.calm { background:var(--blue-soft); color:#1D4C9E; }
+  .bdg.mute { background:#EEF2F7; color:#5B6B80; }
+  .todo { display:grid; grid-template-columns:repeat(auto-fill,minmax(330px,1fr)); gap:14px; }
+  .todo .card { padding:16px 18px; display:flex; flex-direction:column; gap:8px; }
+  .todo h4 { font:600 16px/1.35 var(--f-display); margin:0; }
+  .todo .whynow { color:var(--text); font-size:13.5px; }
+  .todo .meta { display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; color:var(--slate); margin-top:auto; }
+  .todo .meta b { color:var(--text); font-weight:650; }
+  .strip { display:grid; grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); gap:12px; margin-bottom:20px; }
+  .strip .s { background:#fff; border:1px solid var(--line); border-radius:14px; padding:13px 15px; }
+  .strip .s .n { font:600 22px var(--f-display); display:block; }
+  .strip .s span { color:var(--slate); font-size:12.5px; }
+  .strip .s.alert { border-color:#EDB8B2; background:var(--red-soft); }
+  .attn { display:grid; gap:10px; }
+  .attn .r { background:#fff; border:1px solid var(--line); border-left:3px solid var(--saffron);
+             border-radius:12px; padding:12px 14px; display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .attn .r.block { border-left-color:var(--red); }
+  .attn .r p { margin:0; font-size:13.5px; } .attn .r .t { font-weight:650; }
+  .qrow { display:grid; grid-template-columns:1fr auto; gap:12px; padding:9px 0; border-bottom:1px solid #EEF1F5; font-size:13.5px; }
+  .qrow:last-child { border:0; }
+  .qrow .who { color:var(--slate); font-size:12px; }
+  .srcrow { display:grid; grid-template-columns:14px 1fr auto auto; gap:10px; align-items:center;
+            padding:8px 0; border-bottom:1px solid #EEF1F5; font-size:13.5px; }
+  .srcrow:last-child { border:0; }
+  .dot2 { width:9px; height:9px; border-radius:50%; } .dot2.ok { background:#12A06A; } .dot2.no { background:#C8382B; }
+  .warnbar { background:var(--red-soft); color:#8A2318; border-radius:12px; padding:11px 14px; font-size:13.5px;
+             margin-bottom:14px; border:1px solid #EDB8B2; }
+  .warnbar ul { margin:6px 0 0; padding-left:20px; }
   @media (max-width: 1000px) {
     .hero { grid-template-columns:1fr; } .rgrid, .sgrid, .cols2, .job { grid-template-columns:1fr; }
     .lineage { grid-template-columns:1fr; } .lineage .arrow { transform:rotate(90deg); height:34px; }
@@ -219,6 +256,7 @@
   <div class="bar">
     <div class="brand"><div class="mark" aria-hidden="true">S</div>
       <div><h1>Shoonya content intelligence</h1><small id="modeLine">Connecting…</small></div></div>
+    <span class="sess" id="sess" title="Indian market session, IST"></span>
     <span class="grow"></span>
     <div class="meter" id="meter" title="Model tokens used today. Buttons that use AI pause when the budget is reached."></div>
     <button class="go" id="runBtn" onclick="runResearch(this)">Run research</button>
@@ -233,17 +271,45 @@
   <div class="conns" id="conns" aria-label="Data sources"></div>
   <div class="ticker" aria-label="Latest data collected"><div class="track" id="ticker"></div></div>
   <nav class="steps" role="tablist" aria-label="Agent steps">
-    <button role="tab" aria-selected="true" data-tab="research"><b>1</b>Research agent</button>
+    <button role="tab" aria-selected="true" data-tab="today"><b>★</b>Today</button>
+    <button role="tab" aria-selected="false" data-tab="research"><b>1</b>Research agent</button>
     <button role="tab" aria-selected="false" data-tab="competitor"><b>2</b>Competitor agent</button>
     <button role="tab" aria-selected="false" data-tab="script"><b>3</b>Script agent</button>
     <button role="tab" aria-selected="false" data-tab="approval"><b>4</b>Approval</button>
+    <button role="tab" aria-selected="false" data-tab="sources"><b>✓</b>Data sources</button>
   </nav>
 </header>
 
 <main>
-  <section class="panel on" id="p-research" role="tabpanel">
+  <section class="panel on" id="p-today" role="tabpanel">
+    <div class="intro"><div><h2 id="todayTitle">What to make today</h2>
+      <p id="todaySub">Ordered by how soon each one stops being true, not by score alone.</p></div></div>
+    <div class="strip" id="todayStrip"></div>
+    <div id="todayAttn"></div>
+    <h3 style="font-size:16px;margin:22px 0 10px">Do these first</h3>
+    <div class="todo" id="todayDo"><div class="card empty">Run the research to fill this in.</div></div>
+    <h3 style="font-size:16px;margin:26px 0 10px">What viewers are asking</h3>
+    <div class="card" id="todayQs" style="padding:14px 18px"><div class="empty">No questions collected yet.</div></div>
+  </section>
+
+  <section class="panel" id="p-sources" role="tabpanel">
+    <div class="intro"><div><h2>Where the research comes from</h2>
+      <p>Every feed the agents read, and whether it answered on the last run. A silent feed is
+         shown as a failure, never as a quiet news day.</p></div>
+      <span class="grow"></span><button id="probeBtn" onclick="probe(this)">Test every source now</button></div>
+    <div id="srcNote"></div>
+    <div class="cols2">
+      <div class="card" style="padding:16px 18px"><h4 style="margin:0 0 8px">Feeds</h4><div id="srcList"></div></div>
+      <div class="card" style="padding:16px 18px"><h4 style="margin:0 0 8px">Models and budget</h4>
+        <div id="srcModels"></div>
+        <h4 style="margin:16px 0 8px">Not connected</h4>
+        <div class="muted" id="srcMissing"></div></div>
+    </div>
+  </section>
+
+  <section class="panel" id="p-research" role="tabpanel">
     <div class="intro"><div><h2>What Shoonya's audience cares about right now</h2>
-      <p>Every topic is scored on six factors. Select one to see exactly why it ranks where it does and which posts it came from.</p></div></div>
+      <p>Scored on seven factors, each traceable to the posts it came from. Select a topic to see why it ranks where it does, how long it stays true, and where to publish it.</p></div></div>
     <div id="researchNote"></div>
     <div class="rgrid">
       <div class="card rlist" id="rlist"><div class="empty">No research yet. Click "Run research".</div></div>
@@ -288,7 +354,8 @@
 
 <script>
 const S = { research:null, comp:null, overview:null, sel:null, draftFor:null, draft:null };
-const COLORS = { velocity:"#2F6FDE", audience_fit:"#12A06A", strategy_fit:"#F2A623", competitor_proof:"#8A3AB9", question_demand:"#E0561C", freshness:"#5B6B80" };
+const COLORS = { momentum:"#2F6FDE", audience_demand:"#12A06A", strategy_fit:"#F2A623",
+  competitor_proof:"#8A3AB9", freshness:"#E0561C", originality:"#0E9BAE", corroboration:"#5B6B80" };
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n = v => v == null ? "–" : v >= 1e6 ? (v/1e6).toFixed(1)+"M" : v >= 1e3 ? (v/1e3).toFixed(1)+"K" : String(v);
 const pfName = p => ({youtube:"YouTube", instagram:"Instagram", reddit:"Reddit", google:"Google", x:"X"}[p] || p);
@@ -321,9 +388,13 @@ function tab(name) {
 /* ---------- overview + ticker */
 function renderOverview(o) {
   S.overview = o;
+  const ss = o.session || {};
+  const shut = ["weekend", "holiday", "closed"].includes(ss.state);
+  document.getElementById("sess").className = "sess " + (shut ? "shut" : ss.state === "open" ? "" : "pre");
+  document.getElementById("sess").innerHTML = `<i></i>${esc(ss.description || "")}`;
   const liveN = (o.connections || []).filter(c => c.mode === "live").length;
   document.getElementById("modeLine").textContent = o.sample ? "Live AI on sample social data" : liveN ? "Live AI on real platform data" : "Live AI";
-  document.getElementById("conns").innerHTML = (o.connections || []).map(c => `<span class="conn ${c.mode}" title="${esc(c.label)}"><i></i><b>${esc(pfName(c.platform))}</b> ${esc(c.label)}</span>`).join("");
+  document.getElementById("conns").innerHTML = (o.connections || []).map(c => `<span class="conn ${c.mode}" title="${esc(c.label)}"><i></i><b>${esc(c.name || pfName(c.platform))}</b> ${esc(c.label)}</span>`).join("");
   const pct = Math.min(100, Math.round(o.tokens_today / o.daily_budget * 100));
   document.getElementById("meter").innerHTML = `AI budget today: <b class="num">${n(o.tokens_today)}</b> of ${n(o.daily_budget)} tokens<i><b style="width:${pct}%"></b></i>`;
   document.getElementById("lead").innerHTML = o.signals ? `The agents read <span class="num">${o.signals}</span> posts across <span class="num">${o.platforms.length}</span> platform${o.platforms.length === 1 ? "" : "s"} and <span class="num">${o.competitor_posts}</span> competitor videos.`
@@ -350,32 +421,47 @@ function renderResearch(r) {
   if (!r.topics.length) { list.innerHTML = '<div class="empty">No research yet. Click "Run research".</div>'; return; }
   if (!S.sel || !r.topics.find(t => t.id === S.sel)) S.sel = r.topics[0].id;
   list.innerHTML = r.topics.map(t => `<div class="ritem ${t.id === S.sel ? "sel" : ""}" tabindex="0" role="button" onclick="selTopic(${t.id})" onkeydown="if(event.key==='Enter')selTopic(${t.id})">
-      <div class="rk">#${t.rank}</div><div><div class="t">${esc(t.title)}</div><div class="sub">${esc(t.pillar)}${t.region ? ", " + esc(t.region) : ""}</div></div>
+      <div class="rk">#${t.rank}</div><div><div class="t">${esc(t.title)}</div><div class="sub">${esc(t.pillar)}${t.region ? ", " + esc(t.region) : ""}${t.category_label ? " · " + esc(t.category_label) : ""}</div>
+        <div class="badges">${(t.badges || []).slice(0, 2).map(badge).join("")}</div></div>
       <div class="sc num">${t.why.score_pct}%</div></div>`).join("");
   renderDetail();
 }
 function selTopic(id) { S.sel = id; renderResearch(S.research); }
 function renderDetail() {
   const t = S.research.topics.find(x => x.id === S.sel); if (!t) return;
-  const w = t.why, tot = w.factors.reduce((a, f) => a + f.points, 0) || 1;
+  const w = t.why, shown = w.factors.filter(f => f.value_pct != null), tot = shown.reduce((a, f) => a + f.points, 0) || 1;
   const m = t.competitor_match, tr = t.trend || {};
   document.getElementById("rdet").innerHTML = `
     <div class="dhead"><div>
         <div class="muted">Rank #${t.rank} of ${S.research.topics.length}</div>
         <h3>${esc(t.title)}</h3>
+        <div class="badges" style="margin:6px 0 2px">${(t.badges || []).map(badge).join("")}</div>
         <div class="tags">${t.region ? `<span class="tag region">${esc(t.region)}</span>` : ""}<span class="tag pillar">${esc(t.pillar)}</span>
           ${t.trend_status === "rising" ? '<span class="tag rise">Rising</span>' : ""}${t.format ? `<span class="tag">${esc(t.format)}</span>` : ""}
           ${(t.platforms||[]).map(pf).join(" ")}</div>
         <p class="muted" style="margin:10px 0 0">${esc(t.angle || "")}</p>
+        ${t.why_now ? `<p style="margin:10px 0 0"><b>Why now:</b> ${esc(t.why_now)}</p>` : ""}
+        <div class="meta" style="display:flex;gap:16px;flex-wrap:wrap;margin-top:10px;font-size:13px;color:var(--slate)">
+          ${t.audience ? `<span>For <b style="color:var(--text)">${esc(t.audience)}</b></span>` : ""}
+          <span>Publish <b style="color:var(--text)">${esc((t.publish_window || {}).when || "any time")}</b></span>
+          ${t.expires_in_h != null ? `<span>Useful for <b style="color:var(--text)">${t.expires_in_h > 48 ? Math.round(t.expires_in_h / 24) + " days" : Math.round(t.expires_in_h) + " h"}</b></span>` : ""}
+          <span>${(t.platform_fit || []).slice(0, 2).map(x => esc(PLATFORM_NAME[x] || x)).join(", ")}</span>
+          <span>${esc(t.language || "")}</span>
+        </div>
       </div><div class="gauge">${ring(w.score_pct)}<div class="muted">overall score</div></div></div>
     <div class="why"><h4>Why it ranks #${t.rank}</h4><ol>${w.reasons.map(x => `<li>${esc(x)}</li>`).join("")}</ol>
       ${w.lead ? `<div class="lead-note">Leads #2 by ${w.lead.points} points, mostly on ${esc(w.lead.mainly.toLowerCase())}.</div>` : ""}
-      ${w.risk_points ? `<div class="lead-note" style="color:var(--red)">Compliance risk took off ${w.risk_points} points.</div>` : ""}</div>
+      ${w.risk_points ? `<div class="lead-note" style="color:var(--red)">Compliance risk took off ${w.risk_points} points.</div>` : ""}
+      ${t.lifecycle_note ? `<div class="lead-note" style="color:var(--slate)">${esc(t.lifecycle_note)}</div>` : ""}
+      ${t.confidence != null && t.confidence < 1 ? `<div class="lead-note" style="color:var(--slate)">Scored on ${Math.round(t.confidence * 100)}% of the factors; the rest had no data from the sources available.</div>` : ""}
+      ${(t.freshness || {}).reason ? `<div class="lead-note" style="color:var(--slate)">Freshness: ${esc(t.freshness.reason)}.</div>` : ""}</div>
     <div class="muted">How the ${w.score_pct}% is made up (each factor's value × its weight)</div>
-    <div class="stack" role="img" aria-label="Score contributions">${w.factors.map(f => `<span title="${esc(f.label)}: ${f.points} points" style="width:${f.points/tot*100}%;background:${COLORS[f.key]}"></span>`).join("")}</div>
-    <div class="legend">${w.factors.map(f => `<span><i style="background:${COLORS[f.key]}"></i>${esc(f.label)} ${f.points} pts</span>`).join("")}</div>
+    <div class="stack" role="img" aria-label="Score contributions">${shown.map(f => `<span title="${esc(f.label)}: ${f.points} points" style="width:${f.points/tot*100}%;background:${COLORS[f.key]||"#8EA0B8"}"></span>`).join("")}</div>
+    <div class="legend">${shown.map(f => `<span><i style="background:${COLORS[f.key]||"#8EA0B8"}"></i>${esc(f.label)} ${f.points} pts</span>`).join("")}</div>
     <table class="f"><tr><th>Factor</th><th style="width:38%">Value</th><th>Weight</th><th>Points</th></tr>
-      ${w.factors.map(f => `<tr><td>${esc(f.label)}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meterline"><b style="width:${f.value_pct}%;background:${COLORS[f.key]}"></b></div><span class="num">${f.value_pct}%</span></div></td>
+      ${w.factors.map(f => f.value_pct == null
+          ? `<tr><td>${esc(f.label)}</td><td colspan="3" class="muted">no data from the sources available</td></tr>`
+          : `<tr><td>${esc(f.label)}</td><td><div style="display:flex;gap:8px;align-items:center"><div class="meterline"><b style="width:${f.value_pct}%;background:${COLORS[f.key]||"#8EA0B8"}"></b></div><span class="num">${f.value_pct}%</span></div></td>
         <td class="num">${f.weight_pct}%</td><td class="num"><b>${f.points}</b></td></tr>`).join("")}</table>
     <div class="cols2">
       <div class="box"><h4>Posts this topic came from</h4>${(t.evidence||[]).map(e => { const vid = !e.sample && e.platform === "youtube" && e.url ? (e.url.match(/(?:v=|shorts\/)([\w-]{11})/) || [])[1] : null;
@@ -384,7 +470,11 @@ function renderDetail() {
           <span>${e.url && !e.sample ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${label}</a>` : label}</span>
           <span class="num muted">${n((e.metrics||{}).views || (e.metrics||{}).upvotes || (e.metrics||{}).search_volume || (e.metrics||{}).likes)}</span></div>`; }).join("") || '<span class="muted">–</span>'}
         <div class="muted" style="margin-top:6px">Momentum: about ${n(tr.velocity_per_hour)} engagements per hour across ${tr.items || 0} posts.</div></div>
-      <div class="box"><h4>What people are asking</h4>${(t.questions||[]).map(q => `<div class="q">${esc(q)}</div>`).join("") || '<span class="muted">No direct questions found.</span>'}</div>
+      <div class="box"><h4>What people are asking</h4>
+        ${(t.audience_themes || []).map(th => `<div class="q"><b>${esc(th.theme)}</b> &mdash; ${esc(th.question)}
+           <div class="muted" style="font-size:12px">${th.count} viewers asked this on ${esc((th.channels || []).join(", ") || "tracked channels")}</div></div>`).join("")}
+        ${(t.questions||[]).map(q => `<div class="q">${esc(q)}</div>`).join("")}
+        ${!(t.audience_themes || []).length && !(t.questions || []).length ? '<span class="muted">No direct questions found.</span>' : ""}</div>
     </div>
     <div class="cols2">
       <div class="box"><h4>Competitor proof</h4>${m ? `<div class="proof"><div class="x">${m.x_median}×</div><div>${esc(m.hook)}<div class="muted">${pf(m.platform)} ${esc(m.handle)}, ${n(m.views)} views</div></div></div>
@@ -395,7 +485,10 @@ function renderDetail() {
     </div>`;
 }
 async function runResearch(btn) {
-  await busy(btn, "Researching…", async () => { await api("/cycles/research", { method:"POST" }); toast("Research and competitor scan finished"); await load(); tab("research"); });
+  await busy(btn, "Researching…", async () => {
+    await api("/cycles/research", { method: "POST" });
+    toast("Research finished"); await load(); tab("today");
+  });
 }
 
 /* ---------- competitor */
@@ -472,7 +565,14 @@ async function openDraft(id) { try { S.draft = await api(`/topics/${id}/script`)
 function renderDraft() {
   const d = S.draft, id = S.draftFor, inp = d.inputs || {}, R = inp.research || {}, C = inp.competitor || {}, c = d.compliance || {};
   const blocks = (c.issues || []).filter(i => i.severity === "block");
-  document.getElementById("scriptArea").innerHTML = `
+  const fresh = d.freshness || {};
+  const bar = (fresh.issues || []).length ? `<div class="warnbar">
+      <b>${fresh.severity === "block" ? "This cannot be published as written." : "Check before publishing."}</b>
+      <ul>${fresh.issues.map(i => `<li>${esc(i)}</li>`).join("")}</ul>
+      ${(fresh.unsourced_numbers || []).length ? `<div style="margin-top:6px">Figures with no source: ${esc(fresh.unsourced_numbers.join(", "))}</div>` : ""}
+    </div>` : (fresh.valid_until ? `<div class="notice">Checked against the research behind it. Good to publish until
+      ${new Date(fresh.valid_until).toLocaleString()} (${esc((fresh.session || {}).description || "")}).</div>` : "");
+  document.getElementById("scriptArea").innerHTML = bar + `
     <div class="lineage">
       <div class="card lin"><h4><span class="dot research"></span>From the research agent</h4><ul>
         <li>Topic scored <b>${R.score_pct ?? "–"}%</b> in ${esc(R.pillar || "")}${R.region ? ", " + esc(R.region) : ""}</li>
@@ -507,7 +607,12 @@ function renderDraft() {
         ${c.passed ? '<span class="badge ok">Passed</span>' : '<span class="badge no">Blocked</span>'} <span class="muted">${esc((c.fixed||[]).join(", "))}</span>
         ${blocks.length ? `<ul>${blocks.map(b => `<li class="muted">${esc(b.issue)}</li>`).join("")}</ul>` : ""}
         <h3 style="font-size:16px;margin:16px 0 6px">Caption</h3><div class="cap">${esc(d.caption)}\n${esc((d.hashtags||[]).join(" "))}</div>
-        <div class="row"><button class="dark" ${c.passed ? "" : "disabled"} onclick="makeVideo(${id}, this)">Make video and send for approval</button>
+        <h3 style="font-size:16px;margin:16px 0 6px">Still true?</h3>
+        ${fresh.severity === "block" ? '<span class="badge no">Out of date</span>' :
+          fresh.severity === "warn" ? '<span class="badge" style="background:var(--saffron-soft);color:#7A5200">Re-check</span>' :
+          '<span class="badge ok">Checked</span>'}
+        <span class="muted">${esc(fresh.category || "")}</span>
+        <div class="row"><button class="dark" ${c.passed && fresh.severity !== "block" ? "" : "disabled"} onclick="makeVideo(${id}, this)">Make video and send for approval</button>
           <button onclick="rewrite(${id}, this)">Rewrite with feedback</button></div>
         <p class="muted">Making the video reuses this script, so no extra script calls are made.</p>
       </div>
@@ -524,11 +629,15 @@ async function makeVideo(id, btn) {
 /* ---------- approval */
 async function loadApprovals() {
   const jobs = await api("/content-jobs?limit=15");
-  const pend = jobs.filter(j => j.status === "awaiting_approval");
+  const pend = jobs.filter(j => ["awaiting_approval", "needs_reapproval"].includes(j.status));
   const det = await Promise.all(pend.map(j => api("/content-jobs/" + j.id)));
   document.getElementById("pending").innerHTML = det.length ? det.map(d => `<div class="card job">
       <video controls preload="metadata" src="/media/${d.final_video ? d.final_video.split(/media[\\/]/).pop() : ""}"></video>
-      <div><h3 style="font-size:17px">${esc(d.script.title)}</h3><p><b>Hook:</b> ${esc(d.script.hook)}</p><div class="cap">${esc(d.caption)}</div>
+      <div><h3 style="font-size:17px">${esc(d.script.title)}</h3>
+        ${d.status === "needs_reapproval" ? `<div class="warnbar"><b>Held back: the research moved on since this was written.</b>
+          <ul>${((d.revalidation || {}).issues || []).map(i => `<li>${esc(i)}</li>`).join("")}</ul>
+          Approving it publishes it as written, and that choice is recorded.</div>` : ""}
+        <p><b>Hook:</b> ${esc(d.script.hook)}</p><div class="cap">${esc(d.caption)}</div>
         <textarea id="fb-${d.id}" placeholder="Feedback for the agents (optional)" style="margin-top:10px"></textarea>
         <div class="row"><button class="dark" onclick="decide('${d.id}','approve',null,this)">Approve</button>
           <button onclick="decide('${d.id}','reject','script',this)">Fix script</button><button onclick="decide('${d.id}','reject','video',this)">Fix video</button>
@@ -543,11 +652,113 @@ async function decide(id, decision, category, btn) {
   });
 }
 
+const badge = b => `<span class="bdg ${esc(b.tone || "mute")}">${esc(b.label)}</span>`;
+const PLATFORM_NAME = { youtube_shorts: "YouTube Shorts", instagram_reels: "Instagram Reels",
+  instagram_stories: "Instagram Stories", instagram_carousel: "Instagram carousel",
+  youtube_long: "YouTube (long)", linkedin: "LinkedIn", x: "X" };
+
+function renderToday(t) {
+  S.today = t;
+  const ss = t.session || {};
+  document.getElementById("todayTitle").textContent = t.headline ? "What to make today" : "Nothing researched yet";
+  document.getElementById("todaySub").textContent = ss.description
+    ? `${ss.description}. Ordered by how soon each one stops being true.`
+    : "Ordered by how soon each one stops being true.";
+  const silent = (t.sources || {}).silent || 0;
+  document.getElementById("todayStrip").innerHTML = `
+    <div class="s"><b class="n">${(t.do_now || []).length}</b><span>ready to make</span></div>
+    <div class="s ${(t.needs_you || []).length ? "alert" : ""}"><b class="n">${(t.needs_you || []).length}</b><span>waiting for you</span></div>
+    <div class="s ${(t.expiring_soon || []).length ? "alert" : ""}"><b class="n">${(t.expiring_soon || []).length}</b><span>expiring within 8 h</span></div>
+    <div class="s ${silent ? "alert" : ""}"><b class="n">${(t.sources || {}).total - silent}/${(t.sources || {}).total || 0}</b><span>sources answering</span></div>`;
+
+  const attn = [];
+  for (const n of t.needs_you || []) {
+    attn.push(`<div class="r ${n.status === "needs_reapproval" ? "block" : ""}">
+      <div style="flex:1"><p class="t">${esc(n.title || "Untitled")}</p>
+      <p class="muted">${esc(n.reason)}${(n.issues || []).length ? ": " + esc(n.issues[0]) : ""}</p></div>
+      <button class="sm" onclick="tab('approval')">Open</button></div>`);
+  }
+  for (const e of t.expiring_soon || []) {
+    attn.push(`<div class="r"><div style="flex:1"><p class="t">${esc(e.title)}</p>
+      <p class="muted">About ${e.hours_left} h of life left.</p></div>
+      <button class="sm go" onclick="writeScript(${e.id}, this)">Write it now</button></div>`);
+  }
+  if (silent) attn.push(`<div class="r block"><div style="flex:1"><p class="t">${silent} research source${silent === 1 ? "" : "s"} did not answer</p>
+      <p class="muted">${esc(((t.sources || {}).silent_names || []).join(", "))}</p></div>
+      <button class="sm" onclick="tab('sources')">Check</button></div>`);
+  document.getElementById("todayAttn").innerHTML = attn.length
+    ? `<h3 style="font-size:16px;margin:0 0 10px">Needs a person</h3><div class="attn">${attn.join("")}</div>` : "";
+
+  document.getElementById("todayDo").innerHTML = (t.do_now || []).map(d => `<div class="card">
+      <h4>${esc(d.title)}</h4>
+      <div class="badges">${(d.badges || []).map(badge).join("")}</div>
+      <p class="whynow">${esc(d.why_now || "")}</p>
+      <div class="meta"><span>Publish: <b>${esc(d.window || "any time")}</b></span>
+        <span>${(d.platforms || []).slice(0, 2).map(x => esc(PLATFORM_NAME[x] || x)).join(", ")}</span>
+        <span>Score <b>${Math.round((d.score || 0) * 100)}%</b></span></div>
+      <div class="row" style="margin-top:4px"><button class="go sm" onclick="writeScript(${d.id}, this)">Write script</button>
+        <button class="sm" onclick="selTopic(${d.id});tab('research')">See the research</button></div>
+    </div>`).join("") || '<div class="card empty">Nothing ready. Click "Run research" at the top.</div>';
+}
+
+function renderQuestions(q) {
+  const el = document.getElementById("todayQs");
+  if (!q || !q.questions || !q.questions.length) {
+    el.innerHTML = `<div class="empty">No viewer questions collected yet. They are pulled from the comments
+      under the broker and creator videos the competitor agent already tracks.</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="muted" style="margin-bottom:8px">${q.total} questions collected from YouTube comments.</div>`
+    + q.questions.slice(0, 12).map(x => `<div class="qrow"><div>${esc(x.text)}
+       <div class="who">${esc(x.channel || "")}${x.asked_at ? ", " + ago(x.asked_at) : ""}</div></div>
+       <div class="num muted">${n(x.likes)} 👍</div></div>`).join("");
+}
+
+function renderSources(d) {
+  S.sources = d;
+  const feeds = d.feeds || [];
+  const bad = feeds.filter(f => !f.ok);
+  document.getElementById("srcNote").innerHTML = feeds.length
+    ? (bad.length ? `<div class="notice warn">${bad.length} of ${feeds.length} sources did not answer on the last run.</div>`
+                  : `<div class="notice">All ${feeds.length} sources answered on the last run.</div>`)
+    : `<div class="notice">No source has been tested yet. Click "Test every source now".</div>`;
+  document.getElementById("srcList").innerHTML = feeds.map(f => `<div class="srcrow">
+      <span class="dot2 ${f.ok ? "ok" : "no"}"></span>
+      <span>${esc(f.name)}<div class="who muted" style="font-size:12px">${esc(f.platform)}${f.detail ? ", " + esc(f.detail) : ""}</div></span>
+      <span class="num muted">${f.items || 0}</span>
+      <span class="muted">${f.checked_at ? ago(f.checked_at) : "-"}</span></div>`).join("")
+    || '<div class="empty">Nothing recorded yet.</div>';
+  const p = d.providers || {};
+  document.getElementById("srcModels").innerHTML = `
+    <div class="srcrow"><span class="dot2 ${(p.providers || []).includes("gemini") ? "ok" : "no"}"></span>
+      <span>Gemini (labelling, questions, formats)</span><span class="num muted">${n((p.by_provider || {}).gemini || 0)}</span><span class="muted">tokens</span></div>
+    <div class="srcrow"><span class="dot2 ${(p.providers || []).includes("anthropic") ? "ok" : "no"}"></span>
+      <span>Claude (script writing)</span><span class="num muted">${n((p.by_provider || {}).anthropic || 0)}</span><span class="muted">tokens</span></div>
+    <div class="srcrow"><span class="dot2 ${p.fallbacks ? "no" : "ok"}"></span>
+      <span>Rule-based fallbacks used</span><span class="num muted">${p.fallbacks || 0}</span><span class="muted">times</span></div>`;
+  const conns = (S.overview || {}).connections || [];
+  document.getElementById("srcMissing").innerHTML = conns.filter(c => c.mode === "off")
+    .map(c => `<div style="margin:4px 0">${esc(c.name || pfName(c.platform))} &mdash; ${esc(c.label)}</div>`).join("")
+    + `<div style="margin-top:10px">Reddit and Quora have no legal route left for a commercial brand:
+       Reddit's public API and RSS both closed during 2026. Viewer questions come from YouTube comments instead.</div>`;
+}
+
+async function probe(btn) {
+  await busy(btn, "Testing…", async () => {
+    const r = await api("/sources/test", { method: "POST" });
+    toast(`${r.working} of ${r.checked} sources answered`);
+    renderSources(await api("/sources"));
+  });
+}
+
 async function refreshResearch() { renderResearch(await api("/research?limit=12")); }
 async function load() {
   try {
-    const [o, r, c] = await Promise.all([api("/overview"), api("/research?limit=12"), api("/competitors?limit=18")]);
-    renderOverview(o); renderResearch(r); renderComp(c); loadApprovals();
+    const [o, r, c, t, q, src] = await Promise.all([
+      api("/overview"), api("/research?limit=12"), api("/competitors?limit=18"),
+      api("/today"), api("/questions?limit=40"), api("/sources")]);
+    renderOverview(o); renderToday(t); renderResearch(r); renderComp(c);
+    renderQuestions(q); renderSources(src); loadApprovals();
   } catch (e) { if (e.message !== "auth") console.error(e); }
 }
 load();

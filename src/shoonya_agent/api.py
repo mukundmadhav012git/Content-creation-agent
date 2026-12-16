@@ -146,6 +146,48 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
         with session_scope() as s:
             return overview(s, p.settings.daily_token_budget, connections(p.research_sources, p.competitor_sources))
 
+    @app.get("/today", dependencies=[Depends(auth)])
+    def today():
+        from .insights import today_view
+
+        p = pipe()
+        with session_scope() as s:
+            return today_view(s, p.calendar.session().as_dict())
+
+    @app.get("/sources", dependencies=[Depends(auth)])
+    def sources():
+        from .insights import source_status
+
+        p = pipe()
+        with session_scope() as s:
+            return {"session": p.calendar.session().as_dict(), "providers": p.llm.usage(),
+                    "feeds": source_status(s)}
+
+    @app.post("/sources/test", dependencies=[Depends(auth)])
+    def test_sources():
+        """Probe every feed from this server. No model calls, so it is free to run."""
+        from .integrations.feeds import probe
+
+        p = pipe()
+        results = probe(p.settings, p.brand)
+        with session_scope() as s:
+            from .agents.research import record_health
+
+            for r in results:
+                record_health(s, r["name"], r["platform"], r["ok"], r["items"], r["error"], r["status"])
+        return {"checked": len(results), "working": sum(1 for r in results if r["ok"]), "results": results}
+
+    @app.get("/questions", dependencies=[Depends(auth)])
+    def audience_questions(limit: int = 40):
+        from .insights import question_view
+
+        with session_scope() as s:
+            return question_view(s, limit)
+
+    @app.post("/content-jobs/{job_id}/revalidate", dependencies=[Depends(auth)])
+    def revalidate(job_id: str):
+        return pipe().revalidate(job_id)
+
     @app.get("/research", dependencies=[Depends(auth)])
     def research_view(limit: int = 12):
         from .insights import research_view as rv
@@ -209,7 +251,8 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
             approvals = s.scalars(select(Approval).where(Approval.job_id == job_id)).all()
             return {"id": j.id, "status": j.status, "script": j.script, "compliance": j.compliance,
                     "caption": j.caption, "final_video": j.final_video_path, "thumbnail": j.thumbnail_path,
-                    "history": j.history,
+                    "history": j.history, "freshness": j.freshness, "revalidation": j.revalidation,
+                    "valid_until": j.valid_until,
                     "approvals": [{"decision": a.decision, "category": a.category, "feedback": a.feedback,
                                    "reviewer": a.reviewer, "at": a.created_at} for a in approvals],
                     "posts": [{"platform": p.platform, "status": p.status, "scheduled_for": p.scheduled_for,

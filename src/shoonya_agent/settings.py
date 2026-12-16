@@ -28,16 +28,22 @@ class Settings(BaseSettings):
     aws_region: str = "ap-south-1"
     public_base_url: str = "http://localhost:8000"
 
-    # LLM
+    # LLM. Gemini does the high-volume mechanical work; Claude writes the scripts people read.
     anthropic_api_key: str | None = None
-    llm_model: str = "claude-sonnet-5-5"
+    llm_model: str = "claude-haiku-5-5"
     llm_max_tokens: int = 4000
+    gemini_api_key: str | None = None
+    gemini_model: str = "gemini-3.5-flash-lite"       # fast and cheap: labelling, clustering, questions
+    gemini_quality_model: str = "gemini-3.5-flash-lite"   # used when Claude is unavailable for writing
 
     # Research and competitor data
     youtube_api_key: str | None = None
     x_bearer_token: str | None = None
-    reddit_client_id: str | None = None
-    reddit_client_secret: str | None = None
+    google_news_enabled: bool = False   # Google News' feed terms describe personal, non-commercial use;
+                                        # publisher RSS covers the same ground, so this stays off until legal says yes
+    research_feeds_enabled: bool = True
+    youtube_comments_enabled: bool = True
+    market_holidays: list[str] = []     # official NSE holiday dates (YYYY-MM-DD) for the current year
 
     # Publishing (Meta: Instagram + Facebook, LinkedIn, YouTube upload)
     meta_access_token: str | None = None

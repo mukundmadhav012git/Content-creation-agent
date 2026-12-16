@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+
+import logging
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
@@ -34,6 +36,12 @@ def _session_factory() -> sessionmaker:
 
 def init_db() -> None:
     Base.metadata.create_all(get_engine())
+    try:
+        added = ensure_columns()
+        if added:
+            log.info("added missing columns: %s", ", ".join(added))
+    except Exception:  # noqa: BLE001  a self-heal failing must not stop the service booting
+        log.exception("could not add missing columns")
     with session_scope() as s:
         if s.scalar(select(ScoringWeights).limit(1)) is None:
             from .brand import get_brand
@@ -80,3 +88,36 @@ def track_run(agent: str, **details):
             run.error = error
             run.items_out = record["items_out"]
             run.llm_tokens = record["llm_tokens"]
+
+
+def ensure_columns(engine=None) -> list[str]:
+    """Add columns that newer code expects to a database created by an older version.
+
+    SQLAlchemy's create_all makes missing tables but never alters existing ones, and this
+    service redeploys onto whatever database is configured. Adding a nullable column is
+    safe on both SQLite and Postgres; anything more complex is left to a real migration.
+    """
+    from sqlalchemy import inspect, text as sql_text
+
+    from .models import Base
+
+    eng = engine or get_engine()
+    inspector = inspect(eng)
+    existing = set(inspector.get_table_names())
+    added: list[str] = []
+    with eng.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if table.name not in existing:
+                continue
+            have = {c["name"] for c in inspector.get_columns(table.name)}
+            for column in table.columns:
+                if column.name in have or column.primary_key:
+                    continue
+                ddl = column.type.compile(eng.dialect)
+                default = ""
+                if column.default is not None and getattr(column.default, "is_scalar", False):
+                    value = column.default.arg
+                    default = f" DEFAULT {value!r}" if isinstance(value, str) else f" DEFAULT {value}"
+                conn.execute(sql_text(f'ALTER TABLE {table.name} ADD COLUMN "{column.name}" {ddl}{default}'))
+                added.append(f"{table.name}.{column.name}")
+    return added
