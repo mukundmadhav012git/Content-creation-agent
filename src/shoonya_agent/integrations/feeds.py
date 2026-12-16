@@ -418,13 +418,23 @@ class WikipediaDemandSource:
 # --------------------------------------------------------------------------- catalogue
 NSE = "https://nsearchives.nseindia.com/content/RSS"
 
-EXCHANGE_FEEDS = [
+# Measured from the Render instance (Singapore) on 16 Dec 2026: every NSE archive feed hangs
+# until the socket times out, and Moneycontrol and Business Standard answer 403. The same URLs
+# return normally from an Indian residential address, so this is IP-based blocking, not a bad
+# URL. They stay here, off by default, so the team can switch them on if the service ever runs
+# from an Indian address -- /sources/test re-checks them either way.
+BLOCKED_FROM_CLOUD = [
     ("NSE circulars", f"{NSE}/Circulars.xml"),
     ("NSE financial results", f"{NSE}/Financial_Results.xml"),
     ("NSE board meetings", f"{NSE}/Board_Meetings.xml"),
     ("NSE corporate actions", f"{NSE}/Corporate_action.xml"),
     ("NSE announcements", f"{NSE}/Online_announcements.xml"),
+    ("Moneycontrol buzzing stocks", "https://www.moneycontrol.com/rss/buzzingstocks.xml"),
+    ("Moneycontrol business", "https://www.moneycontrol.com/rss/business.xml"),
+    ("Business Standard markets", "https://www.business-standard.com/rss/markets-106.rss"),
 ]
+
+EXCHANGE_FEEDS: list[tuple[str, str]] = []
 
 REGULATOR_FEEDS = [
     ("SEBI", "https://www.sebi.gov.in/sebirss.xml"),
@@ -436,9 +446,6 @@ NEWS_FEEDS = [
     ("Economic Times Stocks", "https://economictimes.indiatimes.com/markets/stocks/rssfeeds/2146842.cms"),
     ("Livemint Markets", "https://www.livemint.com/rss/markets"),
     ("Livemint Money", "https://www.livemint.com/rss/money"),
-    ("Moneycontrol buzzing stocks", "https://www.moneycontrol.com/rss/buzzingstocks.xml"),
-    ("Moneycontrol business", "https://www.moneycontrol.com/rss/business.xml"),
-    ("Business Standard markets", "https://www.business-standard.com/rss/markets-106.rss"),
 ]
 
 
@@ -446,16 +453,18 @@ def build_sources(settings, brand, fetcher: Fetcher | None = None) -> tuple[list
     """Every keyless research source, in the order the pipeline should read them."""
     f = fetcher or Fetcher()
     seeds = list(brand.keywords.get("seeds", []))
+    extra = list(EXCHANGE_FEEDS)
+    if getattr(settings, "exchange_feeds_enabled", False):
+        extra += BLOCKED_FROM_CLOUD
     sources = [
         RSSSource("news", NEWS_FEEDS, f, per_feed=20, max_age_days=2),
-        ExchangeSource("exchange", EXCHANGE_FEEDS[:4], f, per_feed=15, max_age_days=3, timeout=35.0),
-        ExchangeSource("exchange", EXCHANGE_FEEDS[4:], f, per_feed=10,
-                       require_keywords=True, max_age_days=2, timeout=35.0),
         RSSSource("regulator", REGULATOR_FEEDS, f, per_feed=12, max_age_days=14),
         GoogleTrendsSource(f, extra_terms=seeds),
         WikipediaDemandSource(f),
         GoogleNewsSource(f, enabled=bool(getattr(settings, "google_news_enabled", False))),
     ]
+    if extra:
+        sources.insert(1, ExchangeSource("exchange", extra, f, per_feed=15, max_age_days=3, timeout=35.0))
     return sources, f
 
 
@@ -471,6 +480,7 @@ def probe(settings, brand) -> list[dict]:
                                           (("news", NEWS_FEEDS), ("exchange", EXCHANGE_FEEDS),
                                            ("regulator", REGULATOR_FEEDS))
                                           for label, url in feeds]
+    checks += [("blocked", label, url) for label, url in BLOCKED_FROM_CLOUD]
     checks.append(("google", "Google Trends India", GoogleTrendsSource.URL))
     checks.append(("wikipedia", "Wikimedia pageviews",
                    f"{WikipediaDemandSource.BASE}/en.wikipedia.org/all-access/user/"
@@ -482,8 +492,9 @@ def probe(settings, brand) -> list[dict]:
     out = []
     now = datetime.now(timezone.utc)
     for platform, label, url in checks:
-        slow = "nseindia" in url        # NSE's archive feeds are hundreds of kilobytes
-        body = f.get(url, tries=1, timeout=35.0 if slow else None)
+        # The known-blocked ones get a short timeout: the point is to show they are still
+        # refused from here, not to wait half a minute proving it again.
+        body = f.get(url, tries=1, timeout=6.0 if platform == "blocked" else None)
         host = urlparse(url).netloc
         health = f.health.get(host, {})
         row = {"platform": platform, "name": label, "host": host,
@@ -505,6 +516,8 @@ def probe(settings, brand) -> list[dict]:
                            newest_age_h=round((now - newest).total_seconds() / 3600, 1) if newest else None)
             if not row["ok"] and not row["error"]:
                 row["error"] = "answered, but no items could be parsed"
+        if platform == "blocked" and not row["ok"]:
+            row["error"] = "blocked for this server's address (works from an Indian connection)"
         out.append(row)
     f.close()
     return out
