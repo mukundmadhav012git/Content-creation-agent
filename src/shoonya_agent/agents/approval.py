@@ -103,6 +103,16 @@ def schedule(s: Session, brand: Brand, platforms: list[str], now: datetime | Non
 
 def create_schedule(s: Session, brand: Brand, job: ContentJob, platforms: list[str],
                     now: datetime | None = None) -> list[PublishedContent]:
+    """Idempotent: a job that is approved twice keeps the slots it already holds.
+
+    Re-approval happens for real -- a reviewer accepts a staleness warning, or an
+    operator retries -- and booking a second set of slots would post the same video twice.
+    """
+    existing = s.scalars(select(PublishedContent).where(PublishedContent.job_id == job.id,
+                                                        PublishedContent.status != "failed")).all()
+    if existing:
+        log.info("job %s already has %d scheduled slots; not booking more", job.id, len(existing))
+        return list(existing)
     rows = []
     for platform, when in schedule(s, brand, platforms, now).items():
         row = PublishedContent(job_id=job.id, topic_id=job.topic_id, hook_id=job.hook_id,
@@ -112,10 +122,13 @@ def create_schedule(s: Session, brand: Brand, job: ContentJob, platforms: list[s
     return rows
 
 
-def publish_due(s: Session, publishers: dict[str, Publisher], storage, now: datetime | None = None) -> dict:
+def publish_due(s: Session, publishers: dict[str, Publisher], storage, now: datetime | None = None,
+                hold: set[str] | None = None) -> dict:
+    """`hold` carries job ids that failed re-validation; their slots wait for a human."""
     now = now or datetime.now(timezone.utc)
-    due = s.scalars(select(PublishedContent).where(PublishedContent.status == "scheduled",
-                                                   PublishedContent.scheduled_for <= now)).all()
+    due = [r for r in s.scalars(select(PublishedContent).where(PublishedContent.status == "scheduled",
+                                                               PublishedContent.scheduled_for <= now)).all()
+           if r.job_id not in (hold or set())]
     result = {"published": 0, "failed": 0}
     for row in due:
         pub = publishers.get(row.platform)
