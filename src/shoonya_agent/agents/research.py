@@ -270,7 +270,8 @@ def rank_topics(s: Session, llm: LLM, brand: Brand) -> int:
         members = s.scalars(select(RawItem).where(RawItem.id.in_(t.item_ids or []))).all()
         members.sort(key=lambda m: engagement_value(m.metrics), reverse=True)
         evidence = {
-            "top_items": [{"platform": m.platform, "title": m.title, "url": m.url, "metrics": m.metrics} for m in members[:5]],
+            "top_items": [{"platform": m.platform, "title": m.title, "url": m.url, "author": m.author_handle,
+                           "metrics": m.metrics, "sample": (m.external_id or "").startswith("mock-")} for m in members[:5]],
             "questions": t.questions or [],
             "competitor_hooks": [v.hook_text for v, h in viral_hooks if tx.overlap(tk, h) > 0][:5],
             "competitor_match": {"handle": match.handle, "platform": match.platform, "hook": match.hook_text,
