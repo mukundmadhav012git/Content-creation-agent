@@ -189,3 +189,35 @@ def test_real_data_mode_uses_feeds_not_samples(monkeypatch):
     comp = integrations.competitor_sources(s, brand)
     assert type(comp["youtube"]).__name__ == "YouTubeFeedClient" and "instagram" not in comp
     assert len(comp["youtube"].channels) >= 10
+
+
+def test_youtube_api_research_survives_failures_and_hides_key(monkeypatch):
+    import httpx
+
+    from shoonya_agent.integrations.youtube import YouTubeAPIError, YouTubeClient
+
+    c = YouTubeClient("SECRET-KEY", ["@ok", "@broken"], {"@ok": "UCaaaaaaaaaaaaaaaaaaaaaa"})
+
+    def fake_get(url, params):
+        path = url.rsplit("/", 1)[-1]
+        if path == "search" or params.get("forHandle") == "@broken":
+            return httpx.Response(403, json={"error": {"message": "quota", "errors": [{"reason": "quotaExceeded"}]}},
+                                  request=httpx.Request("GET", url, params=params))
+        if path == "playlistItems":
+            assert params["playlistId"] == "UUaaaaaaaaaaaaaaaaaaaaaa"      # uses the configured channel id
+            return httpx.Response(200, json={"items": [{"contentDetails": {"videoId": "v1"}}]})
+        if path == "videos":
+            from datetime import datetime, timezone
+            return httpx.Response(200, json={"items": [{"id": "v1", "snippet": {
+                "title": "t", "channelId": "UCaaaaaaaaaaaaaaaaaaaaaa", "channelTitle": "ok",
+                "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")},
+                "statistics": {"viewCount": "10", "likeCount": "2", "commentCount": "1"}}]})
+        return httpx.Response(200, json={"items": []})
+
+    monkeypatch.setattr(c.http, "get", fake_get)
+    items = c.fetch_trending(["nifty"])
+    assert [i.external_id for i in items] == ["v1"]                     # search failed, channels still work
+    try:
+        c._get("search", q="x")
+    except YouTubeAPIError as exc:
+        assert "SECRET-KEY" not in str(exc) and "quotaExceeded" in str(exc)
