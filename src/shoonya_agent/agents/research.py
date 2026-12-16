@@ -141,6 +141,7 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72) -> int:
             "flags": flags,
         })
     clusters = [c for c in clusters if len(c["ids"]) >= 2 or c["engagement"] > 20_000]
+    clusters = sorted(clusters, key=lambda c: c["engagement"], reverse=True)[:25]   # cap model cost
     if not clusters:
         return 0
 

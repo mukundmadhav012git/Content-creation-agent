@@ -87,7 +87,8 @@ def _mock_format(title: str) -> tuple[str, str]:
 
 
 def decode_formats(s: Session, llm: LLM, brand: Brand) -> int:
-    todo = s.scalars(select(Video).where(Video.is_viral.is_(True), Video.format_label.is_(None))).all()
+    todo = s.scalars(select(Video).where(Video.is_viral.is_(True), Video.format_label.is_(None))
+                     .order_by(Video.viral_score.desc()).limit(30)).all()   # cap model cost with many channels
     if not todo:
         return 0
     items = {v.id: s.get(RawItem, v.item_id) for v in todo}
