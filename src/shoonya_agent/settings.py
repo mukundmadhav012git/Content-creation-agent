@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     google_news_enabled: bool = False   # Google News' feed terms describe personal, non-commercial use;
                                         # publisher RSS covers the same ground, so this stays off until legal says yes
     research_feeds_enabled: bool = True
+    exchange_feeds_enabled: bool = False   # NSE/Moneycontrol/Business Standard refuse cloud addresses;
+                                           # switch on only if this runs from an Indian connection
     youtube_comments_enabled: bool = True
     market_holidays: list[str] = []     # official NSE holiday dates (YYYY-MM-DD) for the current year
 
