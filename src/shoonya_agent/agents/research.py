@@ -254,7 +254,9 @@ def rank_topics(s: Session, llm: LLM, brand: Brand) -> int:
         if not p or not p.get("title"):
             continue
         tk = tx.tokens(f"{t.name} {t.description or ''}")
-        comp = max((tx.overlap(tk, h) for _v, h in viral_hooks), default=0.0)
+        scored = sorted(((tx.overlap(tk, h), v) for v, h in viral_hooks), key=lambda x: x[0], reverse=True)
+        comp = scored[0][0] if scored else 0.0
+        match = scored[0][1] if scored and scored[0][0] > 0 else None
         factors = {
             "velocity": round(t.velocity / max_v, 3),
             "audience_fit": num(p.get("audience_fit"), 0.6),
@@ -271,6 +273,10 @@ def rank_topics(s: Session, llm: LLM, brand: Brand) -> int:
             "top_items": [{"platform": m.platform, "title": m.title, "url": m.url, "metrics": m.metrics} for m in members[:5]],
             "questions": t.questions or [],
             "competitor_hooks": [v.hook_text for v, h in viral_hooks if tx.overlap(tk, h) > 0][:5],
+            "competitor_match": {"handle": match.handle, "platform": match.platform, "hook": match.hook_text,
+                                 "x_median": round(match.viral_score, 1), "views": match.views} if match else None,
+            "trend": {"velocity_per_hour": round(t.velocity), "engagement": round(t.engagement),
+                      "platforms": t.platforms, "region": t.region, "items": len(t.item_ids or [])},
             "keywords": sorted(tk)[:10],
         }
         s.add(Topic(
