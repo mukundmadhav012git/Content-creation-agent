@@ -373,3 +373,13 @@ def test_a_source_switched_off_on_purpose_is_not_reported_as_failing(tmp_path):
     assert rows["news"].ok is False                   # genuinely silent: reported
     get_engine.cache_clear()
     os.environ.pop("DATABASE_URL", None)
+
+
+def test_a_recommendation_with_no_money_angle_is_not_offered():
+    """A broker's audience would not recognise 'Global Political News Updates' as their topic."""
+    from shoonya_agent.integrations import feeds
+    assert not feeds.relevant("Global Political News Updates: explained in 45 seconds "
+                              "What the latest headlines mean for everyone")
+    assert feeds.relevant("India-EU Trade Deal Impact: which sectors move")
+    assert feeds.relevant("Gold Investing and IPO Refunds: explained in 45 seconds")
+    assert feeds.relevant("Treasury Bills and RBI Auctions: explained in 45 seconds")
