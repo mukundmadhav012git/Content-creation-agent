@@ -84,6 +84,8 @@ class LLM:
     def providers(self) -> list[str]:
         return [n for n, c in (("gemini", self._gemini), ("anthropic", self._client)) if c]
 
+    _temperature_ok = True          # cleared once if the installed SDK build rejects it
+
     _TOOL = {
         "name": "respond",
         "description": "Return your complete answer in the 'data' field, in exactly the JSON shape the user asked for.",
@@ -116,14 +118,24 @@ class LLM:
                        temperature: float) -> Any | None:
         if not self._client:
             return None
+        kwargs = {"model": self.settings.llm_model, "max_tokens": max_tokens, "system": system,
+                  "tools": [self._TOOL], "tool_choice": {"type": "tool", "name": "respond"},
+                  "messages": [{"role": "user", "content": prompt}]}
+        if self._temperature_ok:
+            kwargs["temperature"] = temperature
         for attempt in range(2):
             try:
-                resp = self._client.messages.create(
-                    model=self.settings.llm_model, max_tokens=max_tokens, system=system,
-                    temperature=temperature, tools=[self._TOOL],
-                    tool_choice={"type": "tool", "name": "respond"},
-                    messages=[{"role": "user", "content": prompt}],
-                )
+                resp = self._client.messages.create(**kwargs)
+            except TypeError as exc:
+                # Some SDK builds do not take every argument. Drop the optional one and retry
+                # rather than losing the call: this is a client mismatch, not a model failure.
+                if "temperature" in str(exc) and "temperature" in kwargs:
+                    LLM._temperature_ok = False
+                    kwargs.pop("temperature")
+                    log.info("this anthropic SDK build does not accept temperature; continuing without it")
+                    continue
+                log.warning("agent %s: claude attempt %s failed: %s", agent, attempt + 1, str(exc)[:200])
+                continue
             except Exception as exc:  # noqa: BLE001  auth errors must surface
                 name = type(exc).__name__.lower()
                 if "authentication" in name or "permission" in name:
