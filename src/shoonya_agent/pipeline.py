@@ -272,6 +272,9 @@ class Pipeline:
                          "sources": [{"platform": e.get("platform"), "title": e.get("title")} for e in
                                      (ev.get("top_items") or [])[:3]]},
             "competitor": {"winning_formats": formats[:3], "matched_post": match,
+                           # What the script writer was actually given, so the panel cannot claim
+                           # an influence the prompt never carried.
+                           "supplied": "matched_post" if match else ("winning_formats" if formats else "none"),
                            "hook_patterns_seen": sorted(p for p in comp_patterns if p)},
             "mapping": [
                 {"part": "Topic and angle", "from": "research",
@@ -280,6 +283,9 @@ class Pipeline:
                  "detail": (f"'{hook.get('pattern')}' pattern, which is winning on competitor channels"
                             if hook.get("pattern") in comp_patterns else
                             f"'{hook.get('pattern')}' pattern scored highest for this audience")},
+                *([{"part": "Angle", "from": "competitor",
+                    "detail": (f"{match['handle']} reached {match['x_median']}x their usual views on this "
+                               f"same angle, so it is proven with this audience")}] if match else []),
                 {"part": "Main point", "from": "research",
                  "detail": f"Answers the audience question: \"{qs[0]}\"" if qs else "Built from the trend summary"},
                 {"part": "Format", "from": "competitor" if fmt_row else "research",
