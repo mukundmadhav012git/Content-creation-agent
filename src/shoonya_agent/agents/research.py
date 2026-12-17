@@ -429,11 +429,18 @@ def rank_topics(s: Session, llm: LLM, brand: Brand, calendar: fr.MarketCalendar 
                                                         prompt=prompt, mock=mock, schema=TOPIC_SCHEMA)
                  if isinstance(p, dict)}
     created = 0
+    off_pitch = 0
     for t in trends:
         p = proposals.get(t.id)
         if not p or not p.get("title"):
             continue
         title = compliance.sanitize(str(p["title"]), 200)
+        # A recommendation our audience would not recognise as a money topic is not a
+        # recommendation for a broker. Checked on the words, not left to the model.
+        pitch = f"{t.name} {t.description or ''} {title} {p.get('angle') or ''} {p.get('why_now') or ''}"
+        if not feeds.relevant(pitch, list(brand.keywords.get("seeds", []))):
+            off_pitch += 1
+            continue
         tk = tx.tokens(f"{t.name} {t.description or ''}")
         scored_hooks = sorted(((tx.overlap(tk, h), v) for v, h in viral_hooks), key=lambda x: x[0], reverse=True)
         comp = scored_hooks[0][0] if scored_hooks else 0.0
@@ -509,6 +516,8 @@ def rank_topics(s: Session, llm: LLM, brand: Brand, calendar: fr.MarketCalendar 
             rejection_reason="compliance: blocked topic" if t.compliance_risk == "blocked" else None,
         ))
         created += 1
+    if off_pitch:
+        log.info("topic_ranker dropped %d proposal(s) with no money angle", off_pitch)
     return created
 
 
