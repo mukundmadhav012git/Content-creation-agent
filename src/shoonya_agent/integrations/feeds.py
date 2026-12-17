@@ -210,6 +210,7 @@ FINANCE_TERMS = [
     "bluechip", "quarterly", "q1", "q2", "q3", "q4", "stake", "merger", "acquisition", "fundraise",
     "trade", "sector", "economy", "economic", "tariff", "treasury", "fund", "wealth", "savings",
     "pension", "currency", "forex", "dollar", "interest rate", "rate cut", "export", "import duty",
+    "retirement", "saving", "money", "corpus", "asset", "debt", "capital", "finance", "financial",
     # Hindi and Hinglish, the way Indian finance creators actually title videos
     "bazaar", "bazar", "nivesh", "paisa", "paise", "munafa", "kamai", "kamaai", "byaj", "karz",
     "bachat", "mehngai", "sona", "chandi", "share bazar", "sharebazar", "nuksan", "daam", "rupaya",
