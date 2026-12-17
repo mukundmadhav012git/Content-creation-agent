@@ -180,11 +180,16 @@ def test_access_link_overview_evidence_and_budget(pipeline, monkeypatch):
     assert client.get("/overview").status_code == 401
     assert client.get("/access?key=wrong").status_code == 401
     pipeline.settings.api_key = "abc+def="
-    assert client.get("/access?key=abc%2Bdef", follow_redirects=False).status_code == 303   # missing '=' is fine
-    assert client.get("/access?key=abc+def=", follow_redirects=False).status_code == 303    # '+' read as space
+    assert client.get("/access?key=abc%2Bdef", follow_redirects=False).status_code == 200   # missing '=' is fine
+    assert client.get("/access?key=abc+def=", follow_redirects=False).status_code == 200    # '+' read as space
     pipeline.settings.api_key = "secret-key"
+    # The link serves the dashboard at its own URL, so the address bar stays shareable.
     r = client.get("/access?key=secret-key", follow_redirects=False)
-    assert r.status_code == 303 and "sa_access" in r.headers["set-cookie"]
+    assert r.status_code == 200 and "sa_access" in r.headers["set-cookie"]
+    assert "Shoonya content intelligence" in r.text
+    # A viewer whose browser refuses the cookie still gets in with the key on the request.
+    assert client.get("/overview?key=secret-key").status_code == 200
+    assert client.get("/overview", headers={"x-api-key": "secret-key"}).status_code == 200
     client.cookies.set("sa_access", "secret-key")
     assert client.post("/cycles/research").status_code == 200
     o = client.get("/overview").json()

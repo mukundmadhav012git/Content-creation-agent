@@ -402,3 +402,72 @@ def test_question_mining_survives_a_second_run():
     with session_scope() as s:
         known = {q for q in s.scalars(_select(AudienceQuestion.external_id)).all() if q}
     assert known == {"c-1"}
+
+
+def test_the_shared_link_opens_in_a_browser_that_has_no_cookie():
+    """What the owner copies from the address bar has to work for the next person."""
+    from fastapi.testclient import TestClient
+    from shoonya_agent.api import create_app
+    from shoonya_agent.pipeline import Pipeline
+
+    pipe = Pipeline()
+    pipe.settings.api_key = "share-me"
+    client = TestClient(create_app(pipe), base_url="https://testserver")
+
+    opened = client.get("/access?key=share-me")
+    assert opened.status_code == 200 and "Shoonya content intelligence" in opened.text
+
+    client.cookies.clear()                       # another browser: no cookie at all
+    assert client.get("/overview?key=share-me").status_code == 200
+    assert client.get("/overview", headers={"x-api-key": "share-me"}).status_code == 200
+    # The page itself still loads without a key, so the viewer sees the access panel, not a 401.
+    page = client.get("/dashboard")
+    assert page.status_code == 200 and "needs its access link" in page.text
+
+
+def test_one_broken_agent_does_not_fail_the_whole_research_run():
+    from shoonya_agent.pipeline import Pipeline
+
+    pipe = Pipeline()
+
+    def explode(*a, **k):
+        raise RuntimeError("source went down")
+
+    from shoonya_agent.agents import questions as qa_mod
+    original, qa_mod.collect = qa_mod.collect, explode
+    try:
+        out = pipe.research_cycle()
+    finally:
+        qa_mod.collect = original
+    assert out["researcher.collect"] > 0                       # the rest of the run still happened
+    assert out["researcher.question_miner"] == 0
+    assert any(e["step"] == "researcher.question_miner" for e in out["errors"])
+
+
+def test_ping_needs_no_key_and_touches_nothing():
+    """The keep-awake schedule and a waiting viewer both call this; it must answer when the
+    database is empty, the models are unreachable and the caller has no access link."""
+    from fastapi.testclient import TestClient
+    from shoonya_agent.api import create_app
+    import os
+    os.environ["API_KEY"] = "a-key-nobody-passes"
+    with TestClient(create_app()) as c:
+        assert c.get("/ping").status_code == 200
+        assert c.get("/today").status_code == 401        # everything real still needs the key
+
+
+def test_an_unexpected_error_reaches_the_viewer_as_a_sentence():
+    """A bug in one endpoint must not reach a stakeholder as a blank page or a stack trace."""
+    from fastapi.testclient import TestClient
+    from shoonya_agent.api import create_app
+    app = create_app()
+
+    @app.get("/_raises_for_test")
+    def _boom():
+        raise RuntimeError("something unforeseen")
+
+    with TestClient(app, raise_server_exceptions=False) as c:
+        r = c.get("/_raises_for_test")
+    assert r.status_code == 500
+    assert "try again" in r.json()["detail"].lower()
+    assert "RuntimeError" not in r.text and "Traceback" not in r.text
