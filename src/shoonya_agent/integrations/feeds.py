@@ -198,6 +198,19 @@ def rss_items(xml_text: str, limit: int = 60) -> list[dict]:
 
 
 # --------------------------------------------------------------------------- sources
+FINANCE_TERMS = [
+    "stock", "share", "equity", "market", "nifty", "sensex", "bse", "nse", "sebi", "rbi", "ipo",
+    "listing", "demat", "broker", "brokerage", "trading", "trader", "intraday", "f&o", "futures",
+    "options", "derivative", "expiry", "mutual fund", "sip", "nfo", "etf", "portfolio", "investor",
+    "investment", "invest", "returns", "dividend", "bonus issue", "stock split", "buyback",
+    "earnings", "results", "profit", "revenue", "margin", "valuation", "rupee", "inflation",
+    "repo rate", "monetary policy", "mpc", "gdp", "fii", "dii", "bond", "yield", "gold", "silver",
+    "commodity", "crude", "bank", "nbfc", "insurance", "tax", "itr", "gst", "budget", "epf", "nps",
+    "ppf", "fd", "loan", "emi", "credit", "fintech", "sensexnext", "smallcap", "midcap", "largecap",
+    "bluechip", "quarterly", "q1", "q2", "q3", "q4", "stake", "merger", "acquisition", "fundraise",
+]
+
+
 class RSSSource:
     """Several RSS feeds presented to the pipeline as one research platform."""
 
@@ -205,9 +218,12 @@ class RSSSource:
 
     def __init__(self, platform: str, feeds: list[tuple[str, str]], fetcher: Fetcher,
                  per_feed: int = 25, require_keywords: bool = False, max_age_days: int = 3,
-                 timeout: float | None = None):
+                 timeout: float | None = None, finance_only: bool = False):
         self.platform = platform
         self.timeout = timeout
+        # A newspaper's markets feed still carries politics, sport and film. Without this the
+        # agent cheerfully proposes a Reel about a summit photo-op.
+        self.finance_only = finance_only
         self.feeds = feeds                  # (label, url)
         self.fetcher = fetcher
         self.per_feed = per_feed
@@ -216,6 +232,7 @@ class RSSSource:
         self.stats: dict[str, int] = {}
 
     def fetch_trending(self, keywords: list[str], limit: int = 80) -> list[SocialItem]:
+        terms = list(keywords or []) + (FINANCE_TERMS if self.finance_only else [])
         cutoff = datetime.now(timezone.utc) - timedelta(days=self.max_age_days)
         seen: set[str] = set()
         out: list[SocialItem] = []
@@ -232,7 +249,7 @@ class RSSSource:
                 if when and when < cutoff:
                     continue
                 blob = f"{row['title']} {row['summary']}"
-                if self.require_keywords and not matches(blob, keywords):
+                if (self.require_keywords or self.finance_only) and not matches(blob, terms):
                     continue
                 key = canonical_url(row["link"]) or row["title"].lower()
                 if key in seen:
@@ -460,7 +477,7 @@ def build_sources(settings, brand, fetcher: Fetcher | None = None) -> tuple[list
     if getattr(settings, "exchange_feeds_enabled", False):
         extra += BLOCKED_FROM_CLOUD
     sources = [
-        RSSSource("news", NEWS_FEEDS, f, per_feed=20, max_age_days=2),
+        RSSSource("news", NEWS_FEEDS, f, per_feed=20, max_age_days=2, finance_only=True),
         RSSSource("regulator", REGULATOR_FEEDS, f, per_feed=12, max_age_days=14),
         GoogleTrendsSource(f, extra_terms=seeds),
         WikipediaDemandSource(f),
