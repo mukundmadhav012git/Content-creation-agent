@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session
 
 from .. import compliance, freshness as fr, scoring
 from ..brand import Brand
+from ..integrations import feeds
 from ..integrations.base import IntegrationNotReady, ResearchSource, SocialItem
 from ..llm import LLM, array_of, num
 from ..models import (AudienceQuestion, MetricSnapshot, PublishedContent, RawItem, ScoringWeights,
@@ -134,15 +135,22 @@ def collect(s: Session, sources: list[ResearchSource], brand: Brand) -> int:
             record_health(s, name, src.platform, False, 0, str(exc)[:200])
             log.exception("research source %s failed", src.platform)
             continue
-        kept = 0
+        kept, off_topic = 0, 0
         for it in items:
             if (it.author_handle or "").lower() in restricted:
                 continue
             if compliance.injection_found(f"{it.title} {it.body_text}"):
                 log.warning("dropped an item from %s that contained prompt-injection text", it.platform)
                 continue
+            # The channels we track are not only about markets. A political interview on a
+            # business channel must not end up as evidence for a topic about IPOs.
+            if not feeds.relevant(f"{it.title} {it.body_text or ''}", keywords):
+                off_topic += 1
+                continue
             upsert_item(s, it, brand)
             kept += 1
+        if off_topic:
+            log.info("%s: skipped %d items that were not about markets", src.platform, off_topic)
         # An empty feed is a failure to report, not a quiet news day -- unless the source
         # says it answered and simply held nothing on our subject, which Google Trends does
         # most of the day because India's trending list is mostly cricket and film.
