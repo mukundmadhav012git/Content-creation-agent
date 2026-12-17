@@ -383,3 +383,6 @@ def test_a_recommendation_with_no_money_angle_is_not_offered():
     assert feeds.relevant("India-EU Trade Deal Impact: which sectors move")
     assert feeds.relevant("Gold Investing and IPO Refunds: explained in 45 seconds")
     assert feeds.relevant("Treasury Bills and RBI Auctions: explained in 45 seconds")
+    assert not feeds.relevant("Global Geopolitics and News: explained in 45 seconds")
+    assert feeds.relevant("Backtesting Strategies & Retirement Planning")
+    assert feeds.relevant("Global Markets & Corporate News")
