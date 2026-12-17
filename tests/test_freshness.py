@@ -301,3 +301,22 @@ def test_a_newspapers_feed_is_filtered_to_finance():
     unfiltered = RSSSource("news", [("Paper", "http://x")], FakeFetcher(),
                            max_age_days=36500).fetch_trending([])
     assert len(unfiltered) == 4
+
+
+@pytest.mark.parametrize("text,keep", [
+    ("Watch Full Episode For More! #shorts", False),
+    ("Viral Moment | Italian PM's Selfie Steals The Show", False),
+    ("Impeachment Vote Live: Final Verdict", False),
+    ("Celebrity wedding: the full guest list", False),
+    ("Nifty ends 1.2% lower as IT drags", True),
+    ("SIP kya hota hai? Beginners guide", True),
+    ("Aaj ka bazaar: kya karein?", True),            # Hinglish title with no English finance word
+    ("Gold ETF vs physical sona: kaunsa behtar?", True),
+    ("SEBI issues new circular on F&O margins", True),
+])
+def test_only_money_stories_become_research(text, keep):
+    """A business channel runs political interviews too. Without this the researcher
+    clusters an impeachment vote under 'the IPO queue'."""
+    from shoonya_agent.integrations.feeds import relevant
+
+    assert relevant(text) is keep
