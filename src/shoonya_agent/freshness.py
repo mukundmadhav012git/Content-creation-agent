@@ -71,6 +71,12 @@ MOVE_WORDS = re.compile(
 NUMBER = re.compile(r"(?<![\w/])(?:₹\s?)?\d[\d,]*(?:\.\d+)?\s?(?:%|percent|pts?|points|crore|lakh|cr|bn|k)?",
                     re.I)
 
+# "fell" only means a market move when something market-shaped fell. Without this, an
+# educational script about avoiding losses reads as a claim about today's session.
+MARKET_SUBJECT = re.compile(
+    r"\b(nifty|sensex|market|bazaar|bazar|index|indices|stock|share|rupee|sector|bank nifty|"
+    r"gold|silver|crude|fii|dii|midcap|smallcap|largecap)\b", re.I)
+
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -318,7 +324,7 @@ class ScriptCheck:
 
 
 def _numbers(text: str) -> list[str]:
-    return [m.group(0).strip() for m in NUMBER.finditer(text or "")]
+    return [n for n in (m.group(0).strip().rstrip(",.") for m in NUMBER.finditer(text or "")) if n]
 
 
 def check_script(*, script_text: str, sources: list[dict], at: datetime | None = None,
@@ -344,7 +350,7 @@ def check_script(*, script_text: str, sources: list[dict], at: datetime | None =
             severity = level
 
     time_claim = bool(TIME_WORDS.search(text))
-    move_claim = bool(MOVE_WORDS.search(text))
+    move_claim = bool(MOVE_WORDS.search(text)) and bool(MARKET_SUBJECT.search(text))
 
     newest: datetime | None = None
     source_sessions: set[date] = set()
