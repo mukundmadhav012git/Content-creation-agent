@@ -336,3 +336,40 @@ def test_a_market_claim_still_needs_its_numbers_sourced():
                         sources=today_source(), at=WED_AFTER_CLOSE, calendar=CAL)
     assert not c.ok and set(c.unsourced_numbers) == {"5%", "2500 crore"}
     assert all(not n.endswith((",", ".")) for n in c.unsourced_numbers)   # no stray punctuation
+
+
+def test_a_source_switched_off_on_purpose_is_not_reported_as_failing(tmp_path):
+    """Google News is off pending a legal view. The dashboard must not cry about it daily."""
+    import os
+
+    os.environ["DATABASE_URL"] = f"sqlite:///{tmp_path}/h.db"
+    from sqlalchemy import select
+
+    from shoonya_agent.agents.research import collect
+    from shoonya_agent.brand import get_brand
+    from shoonya_agent.db import get_engine, init_db, session_scope
+    from shoonya_agent.models import SourceHealth
+
+    get_engine.cache_clear()
+    init_db()
+
+    class Off:
+        platform, enabled = "google_news", False
+
+        def fetch_trending(self, keywords, limit=10):
+            return []
+
+    class Quiet:
+        platform, enabled = "news", True
+
+        def fetch_trending(self, keywords, limit=10):
+            return []
+
+    with session_scope() as s:
+        collect(s, [Off(), Quiet()], get_brand())
+    with session_scope() as s:
+        rows = {r.platform: r for r in s.scalars(select(SourceHealth)).all()}
+    assert "google_news" not in rows                  # off on purpose: nothing recorded
+    assert rows["news"].ok is False                   # genuinely silent: reported
+    get_engine.cache_clear()
+    os.environ.pop("DATABASE_URL", None)
