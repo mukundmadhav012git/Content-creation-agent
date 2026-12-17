@@ -269,3 +269,35 @@ def test_many_items_from_one_feed_create_one_source(tmp_path, monkeypatch):
         assert len(s.scalars(select(RawItem)).all()) == 20
     get_engine.cache_clear()
     os.environ.pop("DATABASE_URL", None)
+
+
+NEWSPAPER_RSS = """<?xml version="1.0"?><rss version="2.0"><channel>
+<item><title>Nifty ends 1.2% lower as IT drags</title><description>Markets</description>
+<link>http://x/1</link><pubDate>Thu, 17 Dec 2026 05:00:00 GMT</pubDate></item>
+<item><title>PM delivers high-octane speech at rally</title><description>Politics</description>
+<link>http://x/2</link><pubDate>Thu, 17 Dec 2026 05:00:00 GMT</pubDate></item>
+<item><title>Global summit photos go viral</title><description>World</description>
+<link>http://x/3</link><pubDate>Thu, 17 Dec 2026 05:00:00 GMT</pubDate></item>
+<item><title>Tata Motors Q3 results beat estimates</title><description>Earnings</description>
+<link>http://x/4</link><pubDate>Thu, 17 Dec 2026 05:00:00 GMT</pubDate></item>
+</channel></rss>"""
+
+
+def test_a_newspapers_feed_is_filtered_to_finance():
+    """ET and Mint carry politics and film in the same feed. Without this the agent
+    proposes a Reel about a summit photo-op."""
+    from shoonya_agent.integrations.feeds import RSSSource
+
+    class FakeFetcher:
+        health: dict = {}
+
+        def get(self, url, **kw):
+            return NEWSPAPER_RSS
+
+    kept = RSSSource("news", [("Paper", "http://x")], FakeFetcher(),
+                     finance_only=True, max_age_days=36500).fetch_trending([])
+    assert [i.title for i in kept] == ["Nifty ends 1.2% lower as IT drags",
+                                       "Tata Motors Q3 results beat estimates"]
+    unfiltered = RSSSource("news", [("Paper", "http://x")], FakeFetcher(),
+                           max_age_days=36500).fetch_trending([])
+    assert len(unfiltered) == 4
