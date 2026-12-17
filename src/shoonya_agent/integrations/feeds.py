@@ -272,6 +272,7 @@ class GoogleTrendsSource:
         self.fetcher = fetcher
         self.extra_terms = extra_terms or []
         self.seen_total = 0
+        self.answered = False
 
     FINANCE = ["stock", "share", "market", "nifty", "sensex", "ipo", "bse", "nse", "sebi", "rbi", "rupee",
                "gold rate", "silver rate", "mutual fund", "sip", "demat", "trading", "invest", "budget",
@@ -280,9 +281,11 @@ class GoogleTrendsSource:
                "salary", "pension", "epf", "nps", "insurance", "result", "q3", "q2", "earnings"]
 
     def fetch_trending(self, keywords: list[str], limit: int = 25) -> list[SocialItem]:
+        self.answered = False
         body = self.fetcher.get(self.URL)
         if not body:
             return []
+        self.answered = True
         terms = self.FINANCE + list(keywords or []) + self.extra_terms
         out: list[SocialItem] = []
         rows = rss_items(body, limit=60)
