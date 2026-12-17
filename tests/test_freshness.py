@@ -320,3 +320,19 @@ def test_only_money_stories_become_research(text, keep):
     from shoonya_agent.integrations.feeds import relevant
 
     assert relevant(text) is keep
+
+
+def test_an_educational_script_is_not_treated_as_a_market_claim():
+    """'Avoid this loss' is advice, not a report that something fell today. Blocking it
+    would have the marketing team fighting the tool instead of using it."""
+    c = fr.check_script(
+        script_text="Thinking you need 10 crore to retire is a big mistake. Loss se bachne ke liye 3 cheezein.",
+        sources=[], at=WED_AFTER_CLOSE, calendar=CAL)
+    assert c.ok and not c.unsourced_numbers
+
+
+def test_a_market_claim_still_needs_its_numbers_sourced():
+    c = fr.check_script(script_text="Aaj Nifty 5% gira aur 2500 crore ka nuksan.",
+                        sources=today_source(), at=WED_AFTER_CLOSE, calendar=CAL)
+    assert not c.ok and set(c.unsourced_numbers) == {"5%", "2500 crore"}
+    assert all(not n.endswith((",", ".")) for n in c.unsourced_numbers)   # no stray punctuation
