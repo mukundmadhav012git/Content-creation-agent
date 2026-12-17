@@ -430,10 +430,15 @@ async function useKey(btn) {
     location.replace("/access?key=" + encodeURIComponent(k));
   });
 }
+async function askServerForShareLink() {
+  try { const d = await api("/share-link", { timeout: 20000 }); return d && d.url ? d.url : ""; }
+  catch (e) { return ""; }
+}
 async function copyShare(btn) {
-  if (!KEY) { toast("Reopen this page from the access link to copy a shareable link."); return; }
-  try { await navigator.clipboard.writeText(shareLink()); toast("Link copied. Anyone with it can open this dashboard."); }
-  catch (e) { prompt("Copy this link:", shareLink()); }
+  const url = KEY ? shareLink() : await askServerForShareLink();
+  if (!url) { toast("Could not build a share link. Open this page from the access link and try again."); return; }
+  try { await navigator.clipboard.writeText(url); toast("Link copied. Anyone with it can open this dashboard."); }
+  catch (e) { prompt("Copy this link:", url); }
 }
 
 async function api(path, opts = {}) {
@@ -928,6 +933,11 @@ async function load(attempt = 1) {
   } else {
     const failed = results.filter(r => r.status === "rejected").length;
     if (failed) toast(failed + " of " + panels.length + " panels could not load. Everything else is current.");
+    // Signed in by the cookie alone: the address bar still is not a link worth sharing, so ask
+    // the server for one once the page is known to be working.
+    if (!KEY && location.pathname !== "/access") {
+      askServerForShareLink().then(u => { if (u) { try { history.replaceState(null, "", u); } catch (e) {} } });
+    }
   }
   loadApprovals();
 }

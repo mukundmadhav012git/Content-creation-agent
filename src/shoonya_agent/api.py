@@ -124,6 +124,13 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
         schedule calls, so a stakeholder opening the link rarely meets a sleeping instance."""
         return {"ok": True}
 
+    @app.get("/share-link", dependencies=[Depends(auth)], include_in_schema=False)
+    def share_link(request: Request):
+        """A viewer who got in by the cookie has no key in the page, so the browser cannot build a
+        link to pass on. Anyone already through the door can ask the server for one."""
+        base = str(request.base_url).rstrip("/")
+        return {"url": f"{base}/access?key={pipe().settings.api_key}"}
+
     @app.get("/health")
     def health():
         p = pipe()
