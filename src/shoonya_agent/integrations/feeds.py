@@ -208,7 +208,20 @@ FINANCE_TERMS = [
     "commodity", "crude", "bank", "nbfc", "insurance", "tax", "itr", "gst", "budget", "epf", "nps",
     "ppf", "fd", "loan", "emi", "credit", "fintech", "sensexnext", "smallcap", "midcap", "largecap",
     "bluechip", "quarterly", "q1", "q2", "q3", "q4", "stake", "merger", "acquisition", "fundraise",
+    # Hindi and Hinglish, the way Indian finance creators actually title videos
+    "bazaar", "bazar", "nivesh", "paisa", "paise", "munafa", "kamai", "kamaai", "byaj", "karz",
+    "bachat", "mehngai", "sona", "chandi", "share bazar", "sharebazar", "nuksan", "daam", "rupaya",
 ]
+
+
+def relevant(text: str, extra: list[str] | None = None) -> bool:
+    """Is this about money at all?
+
+    The news and creator channels we track publish plenty that is not: a markets channel
+    runs a political interview, a finance creator posts a travel vlog. Without this the
+    researcher clusters an impeachment vote under "the IPO queue".
+    """
+    return matches(text, FINANCE_TERMS + list(extra or []))
 
 
 class RSSSource:
