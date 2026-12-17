@@ -125,6 +125,9 @@ def collect(s: Session, sources: list[ResearchSource], brand: Brand) -> int:
     count = 0
     for src in sources:
         name = getattr(src, "name", None) or type(src).__name__
+        # A source that is switched off on purpose is not a source that failed.
+        if getattr(src, "enabled", True) is False:
+            continue
         try:
             items = src.fetch_trending(keywords)
         except IntegrationNotReady as exc:
