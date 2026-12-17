@@ -471,3 +471,28 @@ def test_an_unexpected_error_reaches_the_viewer_as_a_sentence():
     assert r.status_code == 500
     assert "try again" in r.json()["detail"].lower()
     assert "RuntimeError" not in r.text and "Traceback" not in r.text
+
+
+def test_the_script_hears_about_the_competitor_who_covered_this_topic():
+    """A format that went viral on an unrelated subject must not shape this script."""
+    from shoonya_agent.agents.script import _competitor_line
+
+    class T:
+        evidence = {"competitor_match": {"handle": "@zerodhaonline", "platform": "youtube",
+                                         "hook": "Most people get SIP dates wrong",
+                                         "x_median": 3.4, "views": 120000}}
+    general = [{"format": "street-interview", "example_hook": "Ask a stranger about gold"}]
+    matched = _competitor_line(T(), general)
+    assert "@zerodhaonline" in matched and "3.4x" in matched
+    assert "street-interview" not in matched          # the unrelated winner stays out
+
+    class NoMatch:
+        evidence = {"competitor_match": None}
+    fallback = _competitor_line(NoMatch(), general)
+    assert "No competitor has covered this topic" in fallback
+    assert "street-interview" in fallback             # offered for shape only, and labelled as such
+
+    class Nothing:
+        evidence = {}
+    bare = _competitor_line(Nothing(), [])
+    assert "research alone" in bare
