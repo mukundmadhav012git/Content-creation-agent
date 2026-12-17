@@ -386,3 +386,19 @@ def test_a_recommendation_with_no_money_angle_is_not_offered():
     assert not feeds.relevant("Global Geopolitics and News: explained in 45 seconds")
     assert feeds.relevant("Backtesting Strategies & Retirement Planning")
     assert feeds.relevant("Global Markets & Corporate News")
+
+
+def test_question_mining_survives_a_second_run():
+    """The second run reads the ids already stored; a column select yields strings, not rows."""
+    from sqlalchemy import select as _select
+    from shoonya_agent.db import session_scope, init_db
+    from shoonya_agent.models import AudienceQuestion
+    from datetime import datetime, timezone
+    init_db()
+    with session_scope() as s:
+        s.add(AudienceQuestion(external_id="c-1", platform="youtube", text="What is SIP?",
+                               normalised="what is sip", likes=3,
+                               asked_at=datetime.now(timezone.utc), source_handle="@someone"))
+    with session_scope() as s:
+        known = {q for q in s.scalars(_select(AudienceQuestion.external_id)).all() if q}
+    assert known == {"c-1"}
