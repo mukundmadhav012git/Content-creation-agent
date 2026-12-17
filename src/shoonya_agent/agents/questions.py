@@ -83,7 +83,8 @@ def collect(s: Session, client, brand: Brand, *, max_videos: int = 25, per_video
         picked.append(item)
         if len(picked) >= max_videos:
             break
-    known = {q.external_id for q in s.scalars(select(AudienceQuestion.external_id)).all() if q}
+    # scalars() on a column select yields the values themselves, not rows.
+    known = {q for q in s.scalars(select(AudienceQuestion.external_id)).all() if q}
     added = 0
     for item in picked:
         for c in client.fetch_comments(item.external_id, limit=per_video):
