@@ -143,9 +143,14 @@ def collect(s: Session, sources: list[ResearchSource], brand: Brand) -> int:
                 continue
             upsert_item(s, it, brand)
             kept += 1
-        # An empty feed is a failure to report, not a quiet news day.
-        record_health(s, name, src.platform, bool(items), kept,
-                      None if items else "source answered with nothing")
+        # An empty feed is a failure to report, not a quiet news day -- unless the source
+        # says it answered and simply held nothing on our subject, which Google Trends does
+        # most of the day because India's trending list is mostly cricket and film.
+        answered = getattr(src, "answered", None)
+        ok = bool(items) or answered is True
+        detail = None if items else ("answered, but nothing about markets right now" if answered
+                                     else "source answered with nothing")
+        record_health(s, name, src.platform, ok, kept, detail)
         for label, n in getattr(src, "stats", {}).items():
             record_health(s, label, src.platform, n > 0, n, None if n else "no usable items")
         count += kept
