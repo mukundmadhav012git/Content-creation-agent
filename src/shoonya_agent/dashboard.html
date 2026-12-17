@@ -204,6 +204,17 @@
   textarea { width:100%; min-height:60px; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:10px; }
   .spin { display:inline-block; width:14px; height:14px; border:2px solid #C8D2DF; border-top-color:var(--ink); border-radius:50%; animation:sp .8s linear infinite; vertical-align:-2px; }
   @keyframes sp { to { transform:rotate(360deg); } }
+  #gate { position:fixed; inset:0; z-index:60; background:var(--ink); color:#fff; display:none;
+    align-items:center; justify-content:center; padding:24px; }
+  #gate.on { display:flex; }
+  #gate .box { background:var(--card); color:var(--text); border-radius:20px; padding:30px 32px; max-width:470px; width:100%;
+    box-shadow:0 24px 60px rgba(0,0,0,.35); }
+  #gate h2 { font-family:var(--f-display); font-size:22px; margin:0 0 8px; }
+  #gate p { color:var(--slate); font-size:14px; line-height:1.55; margin:0 0 18px; }
+  #gate .row { display:flex; gap:8px; }
+  #gate input { flex:1; padding:10px 12px; border:1px solid var(--line); border-radius:10px;
+    font-family:var(--f-body); font-size:14px; min-width:0; }
+  #gate .note { font-size:13px; margin:16px 0 0; }
   #toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:10px 16px; border-radius:10px; display:none; z-index:30; font-size:14px; }
   .empty { padding:30px; text-align:center; color:var(--slate); }
 
@@ -259,6 +270,7 @@
     <span class="sess" id="sess" title="Indian market session, IST"></span>
     <span class="grow"></span>
     <div class="meter" id="meter" title="Model tokens used today. Buttons that use AI pause when the budget is reached."></div>
+    <button class="sm" id="shareBtn" onclick="copyShare(this)" title="Copies a link that opens this dashboard for anyone, in any browser">Copy share link</button>
     <button class="go" id="runBtn" onclick="runResearch(this)">Run research</button>
   </div>
   <div class="hero">
@@ -350,6 +362,18 @@
 
 <div class="scrim" id="scrim" onclick="closeDrawer()"></div>
 <aside class="drawer" id="drawer" aria-modal="true" role="dialog" aria-label="How this data was collected"></aside>
+<div id="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle">
+  <div class="box">
+    <h2 id="gateTitle">This dashboard needs its access link</h2>
+    <p id="gateWhy">Ask whoever shared it for the full link &mdash; the one that ends in
+      <code>/access?key=&hellip;</code>. Opening it once is enough; this browser remembers it afterwards.</p>
+    <div class="row">
+      <input id="gateKey" type="text" placeholder="or paste the access key" autocomplete="off" spellcheck="false">
+      <button class="go" onclick="useKey(this)">Open</button>
+    </div>
+    <p class="note" id="gateNote"></p>
+  </div>
+</div>
 <div id="toast" role="status"></div>
 
 <script>
@@ -370,13 +394,85 @@ const ICON = {
   play:'<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff"><path d="M8 5v14l11-7z"/></svg>' };
 
 function toast(t) { const el = document.getElementById("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(el._t); el._t = setTimeout(() => el.style.display = "none", 4200); }
-async function api(path, opts = {}) {
-  const r = await fetch(path, { credentials:"same-origin", ...opts, headers:{ "content-type":"application/json", ...(opts.headers||{}) } });
-  if (r.status === 401) { toast("Open the dashboard with the access link you were sent."); throw new Error("auth"); }
-  if (!r.ok) { let m = await r.text(); try { m = JSON.parse(m).detail || m; } catch (e) {} toast(String(m).slice(0, 200)); throw new Error(m); }
-  return r.json();
+/* ---------- access
+   Three ways in, because any one of them can be missing: the key on the link, the key this
+   browser remembered, and the cookie the server set. A viewer who has none of them gets the
+   gate below, never a screen that loads forever. */
+const KEY = (() => {
+  const fromUrl = new URLSearchParams(location.search).get("key");
+  if (fromUrl) { try { localStorage.setItem("sa_key", fromUrl); } catch (e) {} return fromUrl; }
+  try { return localStorage.getItem("sa_key") || ""; } catch (e) { return ""; }
+})();
+function shareLink() { return location.origin + "/access?key=" + encodeURIComponent(KEY); }
+/* People share what is in the address bar. If this browser has the key but the address bar does
+   not carry it, the link they copy opens a locked page for the next person - so make the address
+   bar itself the shareable link. /access serves this same dashboard, so nothing reloads. */
+(function keepAddressBarShareable() {
+  try {
+    if (!KEY || location.pathname === "/access") return;
+    history.replaceState(null, "", "/access?key=" + encodeURIComponent(KEY));
+  } catch (e) {}
+})();
+function showGate(why) {
+  const g = document.getElementById("gate");
+  if (why) document.getElementById("gateWhy").textContent = why;
+  g.classList.add("on");
+  document.getElementById("gateKey").focus();
 }
-async function busy(btn, label, fn) { const o = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`; try { return await fn(); } finally { btn.disabled = false; btn.innerHTML = o; } }
+async function useKey(btn) {
+  const k = document.getElementById("gateKey").value.trim();
+  if (!k) { document.getElementById("gateNote").textContent = "Paste the key first."; return; }
+  await busy(btn, "Checking…", async () => {
+    const r = await fetch("/overview", { headers:{ "x-api-key": k }, credentials:"same-origin" });
+    if (!r.ok) { document.getElementById("gateNote").textContent =
+      r.status === 401 ? "That key was not accepted. Check it with whoever shared the link." : "The server could not answer. Try again in a moment."; return; }
+    try { localStorage.setItem("sa_key", k); } catch (e) {}
+    location.replace("/access?key=" + encodeURIComponent(k));
+  });
+}
+async function copyShare(btn) {
+  if (!KEY) { toast("Reopen this page from the access link to copy a shareable link."); return; }
+  try { await navigator.clipboard.writeText(shareLink()); toast("Link copied. Anyone with it can open this dashboard."); }
+  catch (e) { prompt("Copy this link:", shareLink()); }
+}
+
+async function api(path, opts = {}) {
+  const h = { "content-type":"application/json", ...(opts.headers||{}) };
+  if (KEY) h["x-api-key"] = KEY;
+  // A request that never answers would leave a spinner turning for ever. Give every call a
+  // ceiling: generous, because a research run is slow by nature, but never unlimited.
+  const ms = opts.timeout || 180000;
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), ms);
+  let r;
+  try {
+    r = await fetch(path, { credentials:"same-origin", signal:ac.signal, ...opts, headers:h });
+  } catch (e) {
+    const err = new Error("offline"); err.kind = "offline"; throw err;      // no network, or the server is asleep
+  } finally { clearTimeout(timer); }
+  if (r.status === 401) { const err = new Error("auth"); err.kind = "auth"; throw err; }
+  if (!r.ok) {
+    let m = await r.text(); try { m = JSON.parse(m).detail || m; } catch (e) {}
+    const err = new Error(String(m).slice(0, 300)); err.kind = r.status >= 500 ? "server" : "request";
+    toast(err.message); throw err;
+  }
+  try { return await r.json(); } catch (e) { const err = new Error("The server sent something unreadable."); err.kind = "server"; throw err; }
+}
+/* Every failure ends somewhere a person can read, and never on a button that spins for ever. */
+function failed(e) {
+  if (!e) return;
+  if (e.kind === "auth") { showGate("This dashboard's access link has changed. Ask for the current one, or paste the key below."); return; }
+  if (e.kind === "offline") { toast("Could not reach the server. It may be waking up — try again in a moment."); return; }
+  if (e.kind === "server") { toast("The server hit an error on that one. Nothing was lost; try again."); return; }
+  if (e.message && e.message !== "auth") toast(String(e.message).slice(0, 200));
+}
+async function busy(btn, label, fn) {
+  const o = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`;
+  try { return await fn(); }
+  catch (e) { failed(e); }
+  finally { btn.disabled = false; btn.innerHTML = o; }
+}
+window.addEventListener("unhandledrejection", ev => { failed(ev.reason); ev.preventDefault(); });
 
 document.querySelectorAll("nav.steps button").forEach(b => b.addEventListener("click", () => tab(b.dataset.tab)));
 function tab(name) {
@@ -522,7 +618,10 @@ function spark(snaps) {
     <polyline fill="none" stroke="#2F6FDE" stroke-width="3" points="${xy.map(p => p.join(",")).join(" ")}"/>${xy.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="5" fill="#2F6FDE"/>`).join("")}</svg>`;
 }
 async function openEvidence(id) {
-  const e = await api("/evidence/" + id); const s = e.source; const m = e.metrics || {};
+  let e;
+  try { e = await api("/evidence/" + id); }
+  catch (err) { failed(err); return; }
+  const s = e.source; const m = e.metrics || {};
   document.getElementById("drawer").innerHTML = `
     <button class="sm" onclick="closeDrawer()">Close</button>
     <div style="margin-top:14px">${pf(e.platform)}</div><h3>${esc(e.title)}</h3><div class="muted">${esc(e.author || "")}</div>
@@ -628,20 +727,31 @@ async function makeVideo(id, btn) {
 
 /* ---------- approval */
 async function loadApprovals() {
-  const jobs = await api("/content-jobs?limit=15");
-  const pend = jobs.filter(j => ["awaiting_approval", "needs_reapproval"].includes(j.status));
-  const det = await Promise.all(pend.map(j => api("/content-jobs/" + j.id)));
-  document.getElementById("pending").innerHTML = det.length ? det.map(d => `<div class="card job">
+  let jobs, det;
+  try {
+    jobs = await api("/content-jobs?limit=15");
+    var pend = jobs.filter(j => ["awaiting_approval", "needs_reapproval"].includes(j.status));
+    det = (await Promise.allSettled(pend.map(j => api("/content-jobs/" + j.id))))
+      .filter(r => r.status === "fulfilled").map(r => r.value);
+  } catch (e) {
+    failed(e);
+    document.getElementById("pending").innerHTML =
+      '<div class="card empty">The approval queue could not be loaded. <button class="sm" onclick="loadApprovals()">Try again</button></div>';
+    return;
+  }
+  const card = d => `<div class="card job">
       <video controls preload="metadata" src="/media/${d.final_video ? d.final_video.split(/media[\\/]/).pop() : ""}"></video>
-      <div><h3 style="font-size:17px">${esc(d.script.title)}</h3>
+      <div><h3 style="font-size:17px">${esc((d.script || {}).title || "Untitled")}</h3>
         ${d.status === "needs_reapproval" ? `<div class="warnbar"><b>Held back: the research moved on since this was written.</b>
           <ul>${((d.revalidation || {}).issues || []).map(i => `<li>${esc(i)}</li>`).join("")}</ul>
           Approving it publishes it as written, and that choice is recorded.</div>` : ""}
-        <p><b>Hook:</b> ${esc(d.script.hook)}</p><div class="cap">${esc(d.caption)}</div>
+        <p><b>Hook:</b> ${esc((d.script || {}).hook || "—")}</p><div class="cap">${esc(d.caption)}</div>
         <textarea id="fb-${d.id}" placeholder="Feedback for the agents (optional)" style="margin-top:10px"></textarea>
         <div class="row"><button class="dark" onclick="decide('${d.id}','approve',null,this)">Approve</button>
           <button onclick="decide('${d.id}','reject','script',this)">Fix script</button><button onclick="decide('${d.id}','reject','video',this)">Fix video</button>
-          <button class="danger" onclick="decide('${d.id}','reject','compliance',this)">Compliance issue</button></div></div></div>`).join("")
+          <button class="danger" onclick="decide('${d.id}','reject','compliance',this)">Compliance issue</button></div></div></div>`;
+  const cards = det.map(d => { try { return card(d); } catch (e) { console.error("job", d && d.id, e); return ""; } }).filter(Boolean);
+  document.getElementById("pending").innerHTML = cards.length ? cards.join("")
     : '<div class="card empty">Nothing waiting. Make a video from a script first.</div>';
 }
 async function decide(id, decision, category, btn) {
@@ -751,16 +861,77 @@ async function probe(btn) {
   });
 }
 
-async function refreshResearch() { renderResearch(await api("/research?limit=12")); }
-async function load() {
-  try {
-    const [o, r, c, t, q, src] = await Promise.all([
-      api("/overview"), api("/research?limit=12"), api("/competitors?limit=18"),
-      api("/today"), api("/questions?limit=40"), api("/sources")]);
-    renderOverview(o); renderToday(t); renderResearch(r); renderComp(c);
-    renderQuestions(q); renderSources(src); loadApprovals();
-  } catch (e) { if (e.message !== "auth") console.error(e); }
+async function refreshResearch() { try { renderResearch(await api("/research?limit=12")); } catch (e) {} }
+
+/* ---------- start up
+   Every panel loads on its own. One endpoint failing costs that panel, never the page, and the
+   header always ends up saying something true: connected, locked, or unreachable. */
+function headerSays(text) {
+  document.getElementById("modeLine").textContent = text;
+  document.getElementById("lead").textContent = text;
 }
+/* Render's free instance sleeps after a quiet spell and takes up to a minute to wake. /ping
+   needs no key, so this also tells a viewer with no access link apart from a sleeping server:
+   one is a wait, the other is a locked door, and they should never look the same. */
+async function wake(deadlineMs = 150000) {
+  const until = Date.now() + deadlineMs;
+  let said = false;
+  for (let attempt = 1; Date.now() < until; attempt++) {
+    try {
+      const r = await fetch("/ping", { cache:"no-store", signal: AbortSignal.timeout(20000) });
+      if (r.ok) return true;
+      if (r.status < 500) return true;              // it answered; auth is decided further down
+    } catch (e) { /* asleep, waking, or no network */ }
+    if (!said) { headerSays("Waking the server up — this takes up to a minute on the free plan."); said = true; }
+    await new Promise(res => setTimeout(res, Math.min(5000, 1200 * attempt)));
+  }
+  return false;
+}
+
+async function load(attempt = 1) {
+  const panels = [
+    ["/overview", renderOverview], ["/today", renderToday], ["/research?limit=12", renderResearch],
+    ["/competitors?limit=18", renderComp], ["/questions?limit=40", renderQuestions], ["/sources", renderSources],
+  ];
+  headerSays(attempt > 1 ? "Waking the server…" : "Connecting…");
+  if (attempt === 1 && !(await wake())) {
+    headerSays("The server did not answer.");
+    document.getElementById("when").innerHTML =
+      '<button class="sm" onclick="load()">Try again</button>';
+    toast("The server did not answer. It may still be waking up — give it a minute and try again.");
+    return;
+  }
+  const results = await Promise.allSettled(panels.map(([path]) => api(path)));
+
+  if (results.some(r => r.status === "rejected" && r.reason.kind === "auth")) {
+    document.getElementById("gate").classList.add("on");
+    headerSays("Locked");
+    showGate(KEY ? "The key this browser has is not accepted any more. Ask for the current access link, or paste the key below."
+                 : "Ask whoever shared it for the full link — the one that ends in /access?key=… — and open that. Once opened, this browser remembers it.");
+    return;
+  }
+  // Render's free instance sleeps and takes up to a minute to wake. Say so, and keep trying.
+  if (results.every(r => r.status === "rejected") && attempt < 4) {
+    headerSays("Waking the server… this takes up to a minute on the free plan.");
+    setTimeout(() => load(attempt + 1), 6000 * attempt);
+    return;
+  }
+  let shown = 0;
+  results.forEach((r, i) => {
+    if (r.status !== "fulfilled") { console.warn(panels[i][0], r.reason && r.reason.message); return; }
+    try { panels[i][1](r.value); shown++; } catch (e) { console.error(panels[i][0], e); }
+  });
+  if (!shown) {
+    headerSays("Could not reach the server.");
+    document.getElementById("when").innerHTML =
+      '<button class="sm" onclick="load()">Try again</button>';
+  } else {
+    const failed = results.filter(r => r.status === "rejected").length;
+    if (failed) toast(failed + " of " + panels.length + " panels could not load. Everything else is current.");
+  }
+  loadApprovals();
+}
+window.addEventListener("online", () => load());
 load();
 </script>
 </body>

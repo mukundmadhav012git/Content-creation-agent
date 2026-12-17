@@ -13,12 +13,14 @@ Three scheduled cycles + one content graph per topic:
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timezone
 from typing import Literal, TypedDict
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.types import Command, interrupt
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from . import integrations
 from .agents import analytics, approval, competitor, orchestrator, questions, research, script, video
@@ -124,14 +126,35 @@ class Pipeline:
                 s, self.llm, self.brand, calendar=self.calendar)),
             ("researcher.expiry", lambda s: research.expire_topics(s)),
         ]
+        errors = []
         for name, fn in steps:
-            before = self.llm.tokens_used
-            with track_run(name) as rec, session_scope() as s:
-                res = fn(s)
-                rec["items_out"] = res if isinstance(res, int) else len(res)
-                self._tokens(rec, before)
-            out[name] = res
+            try:
+                out[name] = self._run_step(name, fn)
+            except Exception as exc:  # noqa: BLE001
+                # One agent failing is not the whole run failing. The steps that did work keep
+                # their results, and the dashboard names what broke instead of showing a dead page.
+                log.exception("research step %s failed", name)
+                out[name] = 0
+                errors.append({"step": name, "error": f"{type(exc).__name__}: {exc}"})
+        if errors:
+            out["errors"] = errors
         return out
+
+    def _run_step(self, name, fn):
+        """Runs one agent, retrying once if SQLite was briefly locked by another request."""
+        for attempt in (1, 2):
+            before = self.llm.tokens_used
+            try:
+                with track_run(name) as rec, session_scope() as s:
+                    res = fn(s)
+                    rec["items_out"] = res if isinstance(res, int) else len(res)
+                    self._tokens(rec, before)
+                return res
+            except OperationalError as exc:
+                if attempt == 2 or "locked" not in str(exc).lower():
+                    raise
+                log.warning("step %s hit a locked database; retrying once", name)
+                time.sleep(2)
 
     def plan_and_start(self, limit: int | None = None) -> list[str]:
         with track_run("orchestrator.plan") as rec, session_scope() as s:

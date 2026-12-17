@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi import Cookie, Query
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -62,6 +62,15 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
 
     app = FastAPI(title="Shoonya Social Media Agent", version="0.1.0", lifespan=lifespan)
 
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception):
+        """A bug in one endpoint must not reach the viewer as a blank page or a stack trace. The
+        traceback goes to the logs; the viewer gets a sentence the dashboard can show."""
+        log.exception("unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(status_code=500, content={
+            "detail": "The server hit an error on that one. Nothing was lost - try again.",
+            "where": request.url.path})
+
     @app.get("/", include_in_schema=False)
     def root():
         return RedirectResponse("/dashboard")
@@ -78,12 +87,15 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
         key = norm(pipe().settings.api_key)
         return bool(key) and hmac.compare_digest(norm(given).encode(), key.encode())
 
-    def auth(x_api_key: str | None = Header(default=None), sa_access: str | None = Cookie(default=None)) -> None:
+    def auth(x_api_key: str | None = Header(default=None), sa_access: str | None = Cookie(default=None),
+             key: str | None = Query(default=None)) -> None:
+        """Three ways in, so one blocked browser feature cannot lock a viewer out: the header the
+        dashboard sends, the cookie the access link sets, and the key on the link itself."""
         settings = pipe().settings
-        key = settings.api_key
-        if not key and settings.env != "local":
+        api_key = settings.api_key
+        if not api_key and settings.env != "local":
             raise HTTPException(status_code=503, detail="API_KEY must be set outside local")
-        if key and not (key_ok(x_api_key) or key_ok(sa_access)):
+        if api_key and not (key_ok(x_api_key) or key_ok(sa_access) or key_ok(key)):
             raise HTTPException(status_code=401, detail="Open the dashboard with your access link")
 
     def budget() -> None:
@@ -97,12 +109,20 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
 
     @app.get("/access", include_in_schema=False)
     def access(key: str = Query(...)):
-        """Shareable link: /access?key=... stores the key in a secure cookie and opens the dashboard."""
+        """The shareable link. It serves the dashboard at this URL rather than redirecting to a bare
+        /dashboard, so whatever is in the address bar is a link that works for the next person."""
         if not key_ok(key):
             raise HTTPException(401, "This access link is not valid. Check that the key matches API_KEY in Render.")
-        resp = RedirectResponse("/dashboard", status_code=303)
-        resp.set_cookie("sa_access", key, max_age=60 * 60 * 24 * 30, httponly=True, secure=True, samesite="lax")
+        resp = HTMLResponse(DASHBOARD.read_text(encoding="utf-8"))
+        resp.set_cookie("sa_access", key, max_age=60 * 60 * 24 * 30, httponly=True,
+                        secure=True, samesite="lax")
         return resp
+
+    @app.get("/ping", include_in_schema=False)
+    def ping():
+        """Cheapest possible answer: no key, no database, no model. This is what the keep-awake
+        schedule calls, so a stakeholder opening the link rarely meets a sleeping instance."""
+        return {"ok": True}
 
     @app.get("/health")
     def health():

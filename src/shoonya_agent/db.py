@@ -27,14 +27,14 @@ def get_engine() -> Engine:
     # One web process serves several requests at once, and a research run holds a write
     # transaction for a while. Default SQLite gives up immediately and raises "database is
     # locked"; WAL lets readers carry on during a write and busy_timeout makes writers wait
-    # their turn instead of failing.
+    # their turn instead of failing. A minute covers the longest write a research run holds.
     engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30})
 
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi_connection, _record):  # noqa: ANN001
         cur = dbapi_connection.cursor()
         cur.execute("PRAGMA journal_mode=WAL")
-        cur.execute("PRAGMA busy_timeout=30000")
+        cur.execute("PRAGMA busy_timeout=60000")
         cur.execute("PRAGMA synchronous=NORMAL")
         cur.close()
 
