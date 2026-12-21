@@ -471,3 +471,58 @@ def test_an_unexpected_error_reaches_the_viewer_as_a_sentence():
     assert r.status_code == 500
     assert "try again" in r.json()["detail"].lower()
     assert "RuntimeError" not in r.text and "Traceback" not in r.text
+
+
+def test_the_script_hears_about_the_competitor_who_covered_this_topic():
+    """A format that went viral on an unrelated subject must not shape this script."""
+    from shoonya_agent.agents.script import _competitor_line
+
+    class T:
+        evidence = {"competitor_match": {"handle": "@zerodhaonline", "platform": "youtube",
+                                         "hook": "Most people get SIP dates wrong",
+                                         "x_median": 3.4, "views": 120000}}
+    general = [{"format": "street-interview", "example_hook": "Ask a stranger about gold"}]
+    matched = _competitor_line(T(), general)
+    assert "@zerodhaonline" in matched and "3.4x" in matched
+    assert "street-interview" not in matched          # the unrelated winner stays out
+
+    class NoMatch:
+        evidence = {"competitor_match": None}
+    fallback = _competitor_line(NoMatch(), general)
+    assert "No competitor has covered this topic" in fallback
+    assert "street-interview" in fallback             # offered for shape only, and labelled as such
+
+    class Nothing:
+        evidence = {}
+    bare = _competitor_line(Nothing(), [])
+    assert "research alone" in bare
+
+
+def test_a_hosting_provider_database_url_names_a_driver_we_ship():
+    """postgres:// is refused by SQLAlchemy 2 and postgresql:// reaches for a driver we do not
+    install, so either form straight from the provider would take the service down on boot."""
+    from shoonya_agent.settings import Settings
+    for given in ("postgres://u:p@host:5432/db", "postgresql://u:p@host:5432/db"):
+        s = Settings(database_url=given, checkpoint_database_url=given)
+        # SQLAlchemy needs the driver named; psycopg's own pool rejects that same suffix.
+        assert s.database_url == "postgresql+psycopg://u:p@host:5432/db"
+        assert s.checkpoint_database_url == "postgresql://u:p@host:5432/db"
+    assert Settings(database_url="sqlite:///./data/x.db").database_url == "sqlite:///./data/x.db"
+    assert Settings(database_url="postgresql+psycopg://u:p@h/db").database_url.count("psycopg") == 1
+    assert Settings(checkpoint_database_url="postgresql+psycopg://u:p@h/db"
+                    ).checkpoint_database_url == "postgresql://u:p@h/db"
+
+
+def test_a_service_with_an_access_key_never_invents_data():
+    """ENV is 'local' on the deployed service, so ENV cannot be what protects stakeholders."""
+    from shoonya_agent.integrations import _mock_ok
+    from shoonya_agent.settings import Settings
+
+    deployed = Settings(env="local", real_data=True, api_key="a-key", force_mock=False)
+    assert not _mock_ok(deployed)
+    # the dangerous case: someone turns REAL_DATA off on a service stakeholders can open
+    assert not _mock_ok(Settings(env="local", real_data=False, api_key="a-key", force_mock=False))
+    # a developer's laptop, no key, no real data: samples are what they want
+    assert _mock_ok(Settings(env="local", real_data=False, api_key=None, force_mock=False))
+    # and asking for samples out loud always works
+    assert _mock_ok(Settings(env="local", real_data=True, api_key="a-key", force_mock=True))
