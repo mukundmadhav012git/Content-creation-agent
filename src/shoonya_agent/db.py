@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import logging
+import time
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Iterator
 
 from sqlalchemy import create_engine, event, select
+from sqlalchemy.exc import IntegrityError, OperationalError, ProgrammingError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -26,8 +28,12 @@ def get_engine() -> Engine:
         # own pool. Keep the ceiling low and deliberate: one small web instance never needs
         # more, and exhausting the server's slots would take the dashboard down for everyone.
         # pool_recycle keeps us from handing out a connection the server has already dropped.
+        # connect_timeout matters more than it looks: without it a TCP connect to a database
+        # that is not answering blocks for the operating system's default, which is minutes.
+        # This runs while a request is waiting, so it must fail fast and let the caller retry.
         return create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2,
-                             pool_recycle=300, pool_timeout=30)
+                             pool_recycle=300, pool_timeout=30,
+                             connect_args={"connect_timeout": 10})
     Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     # One web process serves several requests at once, and a research run holds a write
     # transaction for a while. Default SQLite gives up immediately and raises "database is
@@ -51,7 +57,36 @@ def _session_factory() -> sessionmaker:
     return sessionmaker(bind=get_engine(), expire_on_commit=False)
 
 
-def init_db() -> None:
+def init_db(attempts: int = 4) -> None:
+    """Create the schema, waiting out a database that is not ready yet.
+
+    Before v1.4 this was a local file and could not fail. It is now a network call, and the
+    moment it runs is the worst one: a container that has just started, on a host that may not
+    have its private networking up yet. One refused connection must not take the service down,
+    so try a few times before giving up.
+    """
+    last: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            _init_db_once()
+            return
+        except IntegrityError:
+            return          # another process created the tables first; that is success, not failure
+        except ProgrammingError as exc:
+            if "already exists" in str(exc).lower():
+                return
+            raise
+        except OperationalError as exc:
+            last = exc
+            if attempt == attempts:
+                break
+            wait = 2 ** (attempt - 1)
+            log.warning("database not ready (attempt %d/%d), retrying in %ds", attempt, attempts, wait)
+            time.sleep(wait)
+    raise last if last else RuntimeError("init_db failed")
+
+
+def _init_db_once() -> None:
     Base.metadata.create_all(get_engine())
     try:
         added = ensure_columns()

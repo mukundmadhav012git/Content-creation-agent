@@ -43,16 +43,42 @@ DASHBOARD = Path(__file__).with_name("dashboard.html")
 
 def create_app(pipeline: Pipeline | None = None) -> FastAPI:
     state: dict = {"pipeline": pipeline}
+    build_lock = threading.Lock()
 
     def pipe() -> Pipeline:
+        """One pipeline, built once, even when several threads ask at the same moment.
+
+        The warm-up thread and the first request can arrive together, and two Pipelines mean two
+        concurrent CREATE TABLE runs. SQLite tolerates that; Postgres raises a duplicate-key
+        error from its catalogue and the request fails.
+        """
         if state["pipeline"] is None:
-            state["pipeline"] = Pipeline()
+            with build_lock:
+                if state["pipeline"] is None:          # another thread may have won the race
+                    state["pipeline"] = Pipeline()
         return state["pipeline"]
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         stop = threading.Event()
-        from .settings import get_settings
+
+        def warm() -> None:
+            """Build the pipeline off the request path.
+
+            Until v1.4 the first request paid only for local work. It now opens two connections
+            to a network database and runs the checkpointer's DDL, and the request that pays for
+            it is whichever one wakes a sleeping instance - a health check, or a stakeholder
+            opening the dashboard. Doing it here means the port is already bound and /ping already
+            answers while this happens, and a database that is slow or briefly unreachable costs
+            a warning instead of the whole service.
+            """
+            try:
+                pipe()
+                log.info("pipeline ready")
+            except Exception:
+                log.exception("pipeline could not be built at startup; it will be retried on first use")
+
+        threading.Thread(target=warm, daemon=True, name="warm").start()
 
         if get_settings().run_scheduler:
             from .scheduler import run_scheduler
@@ -61,6 +87,12 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
             log.info("scheduler running inside the API process")
         yield
         stop.set()
+        built = state.get("pipeline")
+        if built is not None:                 # give the database its connections back
+            try:
+                built.close()
+            except Exception:
+                log.exception("pipeline did not close cleanly")
 
     app = FastAPI(title="Shoonya Social Media Agent", version="0.1.0", lifespan=lifespan)
 
