@@ -71,6 +71,34 @@ class Settings(BaseSettings):
     daily_token_budget: int = 150_000        # model tokens per day; costly buttons stop when reached (protects credit)
     run_scheduler: bool = False             # run all agent cycles inside the API process (single-instance hosting)
 
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def _sqlalchemy_driver(cls, value: str) -> str:
+        """Hosting providers hand out postgres:// or postgresql:// URLs. SQLAlchemy 2 refuses the
+        first outright and reaches for psycopg2 on the second, which this project does not ship -
+        so a perfectly good connection string would take the service down on boot. Name the driver
+        we actually depend on, and leave every other kind of URL alone."""
+        if not value:
+            return value
+        for prefix in ("postgres://", "postgresql://"):
+            if value.startswith(prefix):
+                return "postgresql+psycopg://" + value[len(prefix):]
+        return value
+
+    @field_validator("checkpoint_database_url", mode="after")
+    @classmethod
+    def _libpq_url(cls, value: str | None) -> str | None:
+        """This one goes to psycopg's own connection pool, not to SQLAlchemy, and psycopg does not
+        understand SQLAlchemy's +driver suffix. Same provider URL, opposite treatment: plain
+        postgresql://, with any suffix taken back off."""
+        if not value:
+            return value
+        if value.startswith("postgresql+psycopg://"):
+            return "postgresql://" + value[len("postgresql+psycopg://"):]
+        if value.startswith("postgres://"):
+            return "postgresql://" + value[len("postgres://"):]
+        return value
+
     @field_validator("*", mode="before")
     @classmethod
     def _clean(cls, v):

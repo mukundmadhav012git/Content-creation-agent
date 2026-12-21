@@ -22,7 +22,12 @@ log = logging.getLogger(__name__)
 def get_engine() -> Engine:
     url = get_settings().database_url
     if not url.startswith("sqlite:///"):
-        return create_engine(url, pool_pre_ping=True)
+        # A free Postgres allows few connections and this service shares them with LangGraph's
+        # own pool. Keep the ceiling low and deliberate: one small web instance never needs
+        # more, and exhausting the server's slots would take the dashboard down for everyone.
+        # pool_recycle keeps us from handing out a connection the server has already dropped.
+        return create_engine(url, pool_pre_ping=True, pool_size=3, max_overflow=2,
+                             pool_recycle=300, pool_timeout=30)
     Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
     # One web process serves several requests at once, and a research run holds a write
     # transaction for a while. Default SQLite gives up immediately and raises "database is
