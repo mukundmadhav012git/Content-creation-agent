@@ -22,7 +22,12 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    healthCheckPath: /health
+    # /ping, never /health: Render polls this every few seconds and, crucially, the moment an
+    # instance starts. /health builds the whole pipeline - model clients, research sources, Slack,
+    # and the Postgres checkpoint pool with its DDL - so on a cold start it is the slowest thing
+    # in the service, and a health check that times out gets the new instance killed. /ping needs
+    # no key, no database and no model.
+    healthCheckPath: /ping
     envVars:
       - key: ENV
         value: local
