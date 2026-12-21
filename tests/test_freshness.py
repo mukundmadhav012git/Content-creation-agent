@@ -569,3 +569,47 @@ def test_the_decoder_only_touches_rows_it_asked_about():
     assert "allowed = {v.id: v for v in todo}" in src
     assert "allowed.get(" in src, "ids must be looked up in the asked-about set, not the table"
     assert "return labelled" in src, "the count must be rows actually labelled, not model replies"
+
+
+def test_the_liveness_check_does_not_build_the_world():
+    """Render polls its health check every few seconds and the instant an instance starts. If
+    that endpoint builds model clients and opens a database pool, a cold start races the health
+    check timeout and the new instance gets killed. Keep the two apart."""
+    import inspect, yaml
+    from pathlib import Path
+    from shoonya_agent import api
+
+    cfg = yaml.safe_load(Path("render.yaml").read_text())
+    path = cfg["services"][0]["healthCheckPath"]
+    assert path == "/ping", f"liveness must point at /ping, not {path}"
+
+    src = inspect.getsource(api.create_app)
+    ping = src[src.index('@app.get("/ping"'):]
+    ping = ping[:ping.index('@app.get(', 10)]          # the /ping handler alone
+    for forbidden in ("pipe()", "session_scope", "get_engine", "llm"):
+        assert forbidden not in ping, f"/ping must not touch {forbidden}"
+
+    dockerfile = Path("Dockerfile").read_text()
+    assert "HEALTHCHECK" in dockerfile and "/ping" in dockerfile
+    assert "PORT" in dockerfile, "the container check must use the port the host assigns"
+
+
+def test_the_share_link_endpoint_answers(env):
+    """It had no test, so a NameError in it reached production unnoticed once already."""
+    import os
+    from fastapi.testclient import TestClient
+    from shoonya_agent.api import create_app
+
+    from shoonya_agent.settings import get_settings
+
+    os.environ["API_KEY"] = "a-test-key"
+    get_settings.cache_clear()          # the key must be in place before the app reads it
+    try:
+        with TestClient(create_app()) as c:
+            assert c.get("/share-link").status_code == 401        # still needs the key
+            r = c.get("/share-link", headers={"x-api-key": "a-test-key"})
+            assert r.status_code == 200, r.text
+            assert r.json()["url"].endswith("/access?key=a-test-key")
+    finally:
+        os.environ.pop("API_KEY", None)
+        get_settings.cache_clear()
