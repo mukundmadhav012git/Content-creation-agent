@@ -86,6 +86,19 @@ def _mock_format(title: str) -> tuple[str, str]:
     return "explainer", "analogy" if "analogy" in t else "statement"
 
 
+def _video_id(value: object) -> int | None:
+    """The prompt lists each row as "video 610", so a model often answers "video 610" rather than
+    610. SQLite quietly matched nothing and the step looked fine; Postgres rejects the string
+    outright and took the whole step down. Read the number out of whatever came back, and let
+    the caller check it against the rows we actually asked about."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value
+    digits = re.findall(r"\d+", str(value))
+    return int(digits[0]) if len(digits) == 1 else None
+
+
 def decode_formats(s: Session, llm: LLM, brand: Brand) -> int:
     todo = s.scalars(select(Video).where(Video.is_viral.is_(True), Video.format_label.is_(None))
                      .order_by(Video.viral_score.desc()).limit(12)).all()   # fits one model reply; rest next run
@@ -108,15 +121,18 @@ def decode_formats(s: Session, llm: LLM, brand: Brand) -> int:
               + "\n".join(f"video {v.id} ({v.platform}, {v.viral_score}x median): {items[v.id].title} | "
                           f"{(items[v.id].body_text or '')[:300]}" for v in todo))
     results = llm.json(agent="format_decoder", system=brand.system_context(), prompt=prompt, mock=mock)
+    allowed = {v.id: v for v in todo}
+    labelled = 0
     for r in results:
-        if not isinstance(r, dict) or r.get("video_id") is None:
+        if not isinstance(r, dict):
             continue
-        v = s.get(Video, r["video_id"])
-        if v is None:
+        v = allowed.get(_video_id(r.get("video_id")))
+        if v is None:                 # unparseable, or a row we never asked about
             continue
+        labelled += 1
         v.format_label = r.get("format_label")
         v.hook_text = r.get("hook_text") or v.hook_text
         if v.hook_text and not s.scalar(select(Hook).where(Hook.text == v.hook_text)):
             s.add(Hook(text=v.hook_text, origin="competitor", pattern=r.get("hook_pattern"),
                        score=min(1.0, 0.5 + v.viral_score / 20)))
-    return len(results)
+    return labelled
