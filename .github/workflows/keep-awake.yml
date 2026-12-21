@@ -1,0 +1,27 @@
+# Render's free plan puts a web service to sleep after about fifteen quiet minutes, and waking it
+# takes up to a minute. A stakeholder who opens the dashboard should not meet that wait, so this
+# knocks on the door every ten minutes through the Indian working day.
+#
+# Why not all day: the free plan allows 750 instance-hours a month, and one service kept awake
+# round the clock uses almost all of them. 02:00-18:00 UTC is 07:30-23:30 IST - awake whenever
+# anyone is likely to look, asleep overnight, comfortably inside the allowance.
+name: Keep the dashboard awake
+
+on:
+  schedule:
+    - cron: "*/10 2-18 * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Knock on the dashboard
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 \
+              https://shoonya-content-agent.onrender.com/ping) && [ "$code" = "200" ] && {
+              echo "awake (HTTP $code)"; exit 0; }
+            echo "attempt $attempt got '$code', waiting"; sleep 20
+          done
+          echo "The service did not answer three times in a row."; exit 1
