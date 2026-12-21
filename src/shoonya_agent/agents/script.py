@@ -113,6 +113,26 @@ LANGUAGE_NOTE = {
 }
 
 
+def _competitor_line(topic: Topic, winning_formats: list[dict] | None) -> str:
+    """What the competitor agent found about THIS topic, not what went viral in general.
+
+    A format that beat its channel's average on an unrelated subject says nothing about how to
+    open a script on treasury bills. The topic-matched example is already computed when the topic
+    is ranked, so use it and fall back to the general list only when there is no match.
+    """
+    match = (topic.evidence or {}).get("competitor_match")
+    if match:
+        hook = cmp.sanitize(str(match.get("hook") or ""), 160)
+        return (f"A competitor has already proven this exact angle: {match.get('handle')} on "
+                f"{match.get('platform')} opened with \"{hook}\" and reached "
+                f"{match.get('x_median')}x their usual views. Learn from the approach, write your own "
+                f"opening, and never repeat their claims or figures.\n")
+    if winning_formats:
+        return (f"No competitor has covered this topic, so there is no proven angle for it. Formats "
+                f"working on competitor channels in general, for shape only: {winning_formats}\n")
+    return "No competitor evidence applies to this topic. Build the script from the research alone.\n"
+
+
 def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: list[str],
                  instruction: str | None = None, previous: dict | None = None,
                  winning_formats: list[dict] | None = None, session: str | None = None) -> dict:
@@ -162,9 +182,8 @@ def write_script(llm: LLM, brand: Brand, topic: Topic, hook: dict, examples: lis
         + f"Audience questions worth answering: {[cmp.sanitize(q, 120) for q in (ev.get('questions') or [])][:3]}\n"
         f"Examples of our voice:\n- " + "\n- ".join(examples[:5]) + "\n"
         f"Approved call to action options: {brand.cta}\n"
-        f"Formats currently working on competitor channels (use the best fit, never copy their claims): "
-        f"{winning_formats or []}\n"
-        f"The caption must end with this disclaimer: {disclaimer}\n"
+        + _competitor_line(topic, winning_formats)
+        + f"The caption must end with this disclaimer: {disclaimer}\n"
         f"The caption must also carry the label: {ai_label}\n"
         + (f"Revision instruction from the reviewer: {cmp.sanitize(instruction, 300)}\n" if instruction else "")
         + "Never invent a number. If a figure is not in the fact list above, explain the idea without it. "
