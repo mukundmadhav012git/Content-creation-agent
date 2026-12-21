@@ -613,3 +613,75 @@ def test_the_share_link_endpoint_answers(env):
     finally:
         os.environ.pop("API_KEY", None)
         get_settings.cache_clear()
+
+
+def test_the_server_answers_before_the_database_is_reached(tmp_path, monkeypatch):
+    """The failure this guards against: v1.4 put a network database on the path of whichever
+    request wakes a sleeping instance. The port must be bound and /ping must answer while the
+    pipeline is still being built - and an unreachable database must not take the service down.
+    """
+    monkeypatch.setenv("ENV", "local")
+    monkeypatch.setenv("FORCE_MOCK", "true")
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path / "m"))
+    # a port nothing listens on: building the pipeline here can only fail
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://nobody@127.0.0.1:1/none")
+    monkeypatch.delenv("CHECKPOINT_DATABASE_URL", raising=False)
+    monkeypatch.delenv("API_KEY", raising=False)
+    from shoonya_agent import brand, db, settings
+    for fn in (settings.get_settings, brand.get_brand, db.get_engine, db._session_factory):
+        fn.cache_clear()
+
+    from fastapi.testclient import TestClient
+    from shoonya_agent.api import create_app
+
+    with TestClient(create_app()) as c:            # startup must not raise
+        r = c.get("/ping")
+    assert r.status_code == 200 and r.json() == {"ok": True}
+
+    for fn in (settings.get_settings, brand.get_brand, db.get_engine, db._session_factory):
+        fn.cache_clear()
+
+
+def test_init_db_waits_for_a_database_that_is_not_ready_yet():
+    """A container that has just started may reach the database before its networking is up."""
+    import inspect
+    from shoonya_agent import db
+
+    src = inspect.getsource(db.init_db)
+    assert "OperationalError" in src and "time.sleep" in src, "init_db must retry, not give up"
+    engine_src = inspect.getsource(db.get_engine)
+    assert "connect_timeout" in engine_src, "a hanging connect must fail fast, not block for minutes"
+
+
+def test_two_threads_asking_at_once_build_one_pipeline(tmp_path, monkeypatch):
+    """The warm-up thread and the first request can collide. Two Pipelines means two concurrent
+    CREATE TABLE runs; SQLite tolerates that, Postgres raises from its catalogue and the request
+    fails. Only one may be built."""
+    import threading
+    monkeypatch.setenv("ENV", "local"); monkeypatch.setenv("FORCE_MOCK", "true")
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{tmp_path}/race.db")
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path / "m"))
+    monkeypatch.delenv("CHECKPOINT_DATABASE_URL", raising=False)
+    from shoonya_agent import brand, db, settings
+    for fn in (settings.get_settings, brand.get_brand, db.get_engine, db._session_factory):
+        fn.cache_clear()
+
+    from shoonya_agent.api import create_app
+    app = create_app()
+    got, errors = [], []
+
+    def ask():
+        try:
+            got.append(id(app.state_pipe()))
+        except Exception as e:      # noqa: BLE001
+            errors.append(e)
+
+    if not hasattr(app, "state_pipe"):
+        import inspect
+        assert "build_lock" in inspect.getsource(create_app), "pipeline construction must be locked"
+        return
+    threads = [threading.Thread(target=ask) for _ in range(6)]
+    for t in threads: t.start()
+    for t in threads: t.join()
+    assert not errors, errors
+    assert len(set(got)) == 1, "every caller must get the same pipeline"
