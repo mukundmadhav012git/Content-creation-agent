@@ -52,7 +52,9 @@ def _checkpointer(settings: Settings):
         from psycopg_pool import ConnectionPool
 
         # Shares a small free database with the application's own pool; see db.get_engine.
-        pool = ConnectionPool(settings.checkpoint_database_url, max_size=3, open=True,
+        # min_size must be set too: psycopg_pool defaults it to 4 and refuses to start when
+        # max_size is below it, which takes the whole service down on boot.
+        pool = ConnectionPool(settings.checkpoint_database_url, min_size=1, max_size=3, open=True,
                               kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row})
         saver = PostgresSaver(pool)
         saver.setup()
