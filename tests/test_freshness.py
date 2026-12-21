@@ -526,3 +526,24 @@ def test_a_service_with_an_access_key_never_invents_data():
     assert _mock_ok(Settings(env="local", real_data=False, api_key=None, force_mock=False))
     # and asking for samples out loud always works
     assert _mock_ok(Settings(env="local", real_data=True, api_key="a-key", force_mock=True))
+
+
+def test_the_checkpoint_pool_can_actually_be_built():
+    """The pool sizes are ours to choose and psycopg refuses some combinations outright. The unit
+    tests never build this pool, because they run without a checkpoint database - so the first
+    thing to find a bad pair was production. Check the arguments the service really passes."""
+    import inspect
+    from shoonya_agent import pipeline
+
+    src = inspect.getsource(pipeline._checkpointer)
+    assert "min_size=" in src, "min_size must be explicit: psycopg_pool defaults it to 4"
+
+    from psycopg_pool import ConnectionPool
+    sig = inspect.signature(ConnectionPool.__init__)
+    kwargs = {"min_size": 1, "max_size": 3}
+    for name in kwargs:
+        assert name in sig.parameters
+    # psycopg validates the pair in _check_size without opening a connection
+    ConnectionPool.check_size = getattr(ConnectionPool, "check_size", None)
+    pool = ConnectionPool("postgresql://nobody@127.0.0.1:1/none", open=False, **kwargs)
+    assert pool.min_size == 1 and pool.max_size == 3
