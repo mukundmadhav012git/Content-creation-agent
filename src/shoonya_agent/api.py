@@ -15,6 +15,8 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Re
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi import Cookie, Query
 from pydantic import BaseModel
+
+from .settings import get_settings
 from sqlalchemy import select
 
 from .db import session_scope
@@ -129,7 +131,7 @@ def create_app(pipeline: Pipeline | None = None) -> FastAPI:
         """A viewer who got in by the cookie has no key in the page, so the browser cannot build a
         link to pass on. Anyone already through the door can ask the server for one."""
         base = str(request.base_url).rstrip("/")
-        return {"url": f"{base}/access?key={pipe().settings.api_key}"}
+        return {"url": f"{base}/access?key={get_settings().api_key}"}
 
     @app.get("/health")
     def health():
