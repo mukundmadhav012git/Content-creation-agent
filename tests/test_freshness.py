@@ -547,3 +547,25 @@ def test_the_checkpoint_pool_can_actually_be_built():
     ConnectionPool.check_size = getattr(ConnectionPool, "check_size", None)
     pool = ConnectionPool("postgresql://nobody@127.0.0.1:1/none", open=False, **kwargs)
     assert pool.min_size == 1 and pool.max_size == 3
+
+
+def test_a_model_answering_video_610_does_not_break_the_run():
+    """The prompt lists rows as "video 610", so models answer in kind. SQLite matched nothing and
+    the step looked healthy; Postgres rejected the string and took the step down in production."""
+    from shoonya_agent.agents.competitor import _video_id
+
+    assert _video_id("video 610") == 610        # what the model actually sent
+    assert _video_id(610) == 610 and _video_id("610") == 610
+    for junk in (None, "", "abc", True, 12.0, "video 610 and 611"):
+        assert _video_id(junk) is None, junk    # ambiguous or unusable: skipped, never guessed
+
+
+def test_the_decoder_only_touches_rows_it_asked_about():
+    """A model naming a row we never sent must not have its label written to that row."""
+    import inspect
+    from shoonya_agent.agents import competitor
+
+    src = inspect.getsource(competitor.decode_formats)
+    assert "allowed = {v.id: v for v in todo}" in src
+    assert "allowed.get(" in src, "ids must be looked up in the asked-about set, not the table"
+    assert "return labelled" in src, "the count must be rows actually labelled, not model replies"
