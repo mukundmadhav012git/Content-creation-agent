@@ -1,7 +1,21 @@
-# Free mock deployment on Render (Blueprint). Sample data, placeholder avatar and mock publishing,
-# with real Claude and Slack approvals once their keys are entered. The scheduler runs inside the web process.
-# Data is reset when the free instance restarts; set DATABASE_URL and CHECKPOINT_DATABASE_URL to a free Postgres
-# (for example Neon) to keep it.
+# Render Blueprint for the live service. Real platform data, placeholder avatar, mock publishing,
+# with real Claude and Slack approvals once their keys are entered.
+#
+# Research now lives in Postgres, declared below, because the free web instance loses its own
+# filesystem every time it spins down after fifteen quiet minutes - which was destroying every
+# research run. Render injects the connection string into the service itself; nobody types it.
+#
+# WATCH THE DATE: a free Render database expires 30 days after it is created and is deleted 14
+# days later, data and all. Before then, either upgrade this database to a paid plan or move
+# DATABASE_URL and CHECKPOINT_DATABASE_URL to another Postgres. Render emails warnings; the
+# dashboard's Data sources tab also shows where the database lives.
+databases:
+  - name: shoonya-content-db
+    plan: free
+    region: singapore          # same region as the service, so they talk over the private network
+    databaseName: shoonya
+    user: shoonya
+
 services:
   - type: web
     name: shoonya-content-agent
@@ -12,6 +26,14 @@ services:
     envVars:
       - key: ENV
         value: local
+      - key: DATABASE_URL          # Render fills this in from the database above
+        fromDatabase:
+          name: shoonya-content-db
+          property: connectionString
+      - key: CHECKPOINT_DATABASE_URL   # paused approval jobs survive a restart too
+        fromDatabase:
+          name: shoonya-content-db
+          property: connectionString
       - key: RUN_SCHEDULER          # off while testing: Claude runs only when you click a dashboard button
         value: "false"
       - key: LLM_MODEL              # cheapest model for testing; switch to claude-sonnet-5-5 for production quality
