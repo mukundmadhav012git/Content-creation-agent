@@ -27,7 +27,10 @@ services:
     # and the Postgres checkpoint pool with its DDL - so on a cold start it is the slowest thing
     # in the service, and a health check that times out gets the new instance killed. /ping needs
     # no key, no database and no model.
-    healthCheckPath: /ping
+    # No custom HTTP health check. Render's default TCP probe only asks whether the port is
+    # open, which is the right question for a free instance that wakes slowly. A custom HTTP
+    # check fails if it takes over 5 seconds, and a failing check stops a waking instance from
+    # going live and restarts a running one - which is what took the service down on 21 Dec.
     envVars:
       - key: ENV
         value: local
