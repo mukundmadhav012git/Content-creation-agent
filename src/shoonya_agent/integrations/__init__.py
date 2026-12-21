@@ -27,7 +27,19 @@ logging.getLogger("httpx").setLevel(logging.WARNING)   # request URLs can carry 
 
 
 def _mock_ok(s: Settings) -> bool:
-    return s.force_mock or (s.env == "local" and not s.real_data)
+    """May this run invent data?
+
+    Only ever when asked to. The deployed service runs with ENV=local because of how the free
+    plan is configured, so ENV alone is not evidence that nobody is watching: a service that
+    requires an API key is serving real people, whatever its ENV says. Invented competitor
+    numbers reaching a stakeholder's screen is the one failure this product cannot have, so
+    sample data needs FORCE_MOCK said out loud once a key is set.
+    """
+    if s.force_mock:
+        return True
+    if s.api_key:                      # reachable by someone other than a developer
+        return False
+    return s.env == "local" and not s.real_data
 
 
 def _channel_ids(brand: Brand) -> dict[str, str]:
