@@ -786,3 +786,26 @@ def test_the_trend_analyst_asks_for_room_that_matches_the_cluster_count():
         room = min(600 + 190 * n, research._TREND_CEILING)
         assert room >= floor, f"{n} clusters needs more than {room} tokens"
     assert min(600 + 190 * 100, research._TREND_CEILING) <= 8192, "gemini refuses more than 8192"
+
+
+def test_the_topic_ranker_asks_for_room_that_matches_the_trend_count():
+    """Same fault, worse consequence. A proposal carries an angle, an audience and a why_now
+    sentence, so it is about twice the size of a trend label. On 22 Dec the fixed ceiling cut
+    this one before the first record was even complete: the run reported success and produced
+    a single topic."""
+    import inspect
+    from shoonya_agent.agents import research
+    src = inspect.getsource(research.rank_topics if hasattr(research, "rank_topics") else research)
+    assert "700 + 330 * max(len(trends), 1)" in src, "the ceiling must follow the number of trends"
+    for n, floor in ((12, 4000), (22, 7000)):
+        assert min(700 + 330 * n, research._TREND_CEILING) >= floor, f"{n} trends needs more room"
+
+
+def test_no_retry_is_announced_that_will_not_happen():
+    """The 22 Dec log said 'asking again with room for 8192 tokens' and then gave up on the same
+    line, because the attempts were spent. A log that reports work it did not do sends the next
+    person looking in the wrong place."""
+    import inspect
+    from shoonya_agent import llm
+    src = inspect.getsource(llm.LLM._try_gemini)
+    assert "attempt == _ATTEMPTS - 1" in src, "the last attempt must not promise another one"
