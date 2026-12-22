@@ -30,6 +30,9 @@ from . import text as tx
 
 log = logging.getLogger(__name__)
 
+# Gemini flash stops at 8192 output tokens, whatever is asked for.
+_TREND_CEILING = 8000
+
 # Sources that report no engagement at all still matter: a SEBI circular has no likes.
 AUTHORITY = {"regulator": 1.0, "exchange": 0.9, "news": 0.6, "google": 0.5,
              "wikipedia": 0.5, "google_news": 0.5, "youtube": 0.7, "instagram": 0.7}
@@ -292,8 +295,15 @@ def analyze_trends(s: Session, llm: LLM, brand: Brand, hours: int = 72,
         "Return JSON: {cluster_id, name (max 6 words), description (1 sentence), pillar, niche, "
         "compliance_risk, questions (real audience questions, max 3), region (judged only from the "
         "language and subject: Pan-India, Hindi belt, Metros, South India, West India)}.\n\n" + body)
+    # One record per cluster comes back in a single answer, so the ceiling has to follow the
+    # number of clusters. The global LLM_MAX_TOKENS is set low to protect Anthropic credit, and
+    # against a thirty-cluster run it guarantees a truncated answer and a wasted paid call.
+    # Measured at roughly 115 tokens a record; 1.6x of that plus a fixed head leaves room for a
+    # long name or a third question without inviting padding.
+    room = min(600 + 190 * max(len(clusters), 1), _TREND_CEILING)
     labels = {r.get("cluster_id"): r for r in llm.json(agent="trend_analyst", system=brand.system_context(),
-                                                       prompt=prompt, mock=mock, schema=TREND_SCHEMA)
+                                                       prompt=prompt, mock=mock, schema=TREND_SCHEMA,
+                                                       max_tokens=room)
               if isinstance(r, dict)}
     written = 0
     for c in clusters:
