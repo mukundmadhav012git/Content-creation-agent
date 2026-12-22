@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 # Gemini flash models stop at 8192 output tokens; asking for more is refused, not granted.
 _GEMINI_OUTPUT_CEILING = 8192
+_ATTEMPTS = 3
 
 
 class LLMError(RuntimeError):
@@ -102,7 +103,7 @@ class LLM:
             self.tokens_used += max(used, 0)
 
         ask, budget, best = prompt, max_tokens, None
-        for attempt in range(3):
+        for attempt in range(_ATTEMPTS):
             try:
                 data = self._gemini.generate_json(system=system, prompt=ask, schema=schema,
                                                   max_tokens=budget, temperature=temperature, model=model)
@@ -110,8 +111,9 @@ class LLM:
                 meter()
                 if exc.partial is not None and best is None:
                     best = exc.partial
-                if budget >= _GEMINI_OUTPUT_CEILING:
-                    log.warning("agent %s: %s, and the ceiling is already as high as it goes", agent, exc)
+                if budget >= _GEMINI_OUTPUT_CEILING or attempt == _ATTEMPTS - 1:
+                    # Do not announce a retry there is no attempt left to make.
+                    log.warning("agent %s: %s, and there is no more room to ask for", agent, exc)
                     break
                 budget = min(budget * 2, _GEMINI_OUTPUT_CEILING)
                 log.warning("agent %s: %s; asking again with room for %s tokens", agent, exc, budget)
