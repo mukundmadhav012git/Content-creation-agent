@@ -580,8 +580,11 @@ def test_the_liveness_check_does_not_build_the_world():
     from shoonya_agent import api
 
     cfg = yaml.safe_load(Path("render.yaml").read_text())
-    path = cfg["services"][0]["healthCheckPath"]
-    assert path == "/ping", f"liveness must point at /ping, not {path}"
+    path = cfg["services"][0].get("healthCheckPath")
+    # No custom check is the safest setting: Render's default TCP probe only asks whether the
+    # port is open, so it cannot time out on application work. If one is ever added back, it
+    # must point at the cheap endpoint, because Render abandons a custom check after 5 seconds.
+    assert path in (None, "/ping"), f"liveness must be TCP or /ping, not {path}"
 
     src = inspect.getsource(api.create_app)
     ping = src[src.index('@app.get("/ping"'):]
@@ -685,3 +688,86 @@ def test_two_threads_asking_at_once_build_one_pipeline(tmp_path, monkeypatch):
     for t in threads: t.join()
     assert not errors, errors
     assert len(set(got)) == 1, "every caller must get the same pipeline"
+
+
+# --------------------------------------------------------------- model output that is not quite JSON
+import pytest
+
+from shoonya_agent.jsonsalvage import JSONUnsalvageable
+from shoonya_agent.jsonsalvage import loads as salvage
+
+
+@pytest.mark.parametrize("name,raw,want", [
+    ("already valid",          '{"a": 1, "b": [1, 2]}',                    {"a": 1, "b": [1, 2]}),
+    ("trailing comma",         '{"a": 1, "b": 2,}',                        {"a": 1, "b": 2}),
+    ("trailing comma in list", '{"a": [1, 2, ]}',                          {"a": [1, 2]}),
+    ("single quotes",          "{'topic': 'Nifty rally', 'score': 7}",     {"topic": "Nifty rally", "score": 7}),
+    ("curly quotes",           '{\u201ctopic\u201d: \u201cSensex\u201d}',  {"topic": "Sensex"}),
+    ("bare keys",              '{topic: "x", score: 3}',                   {"topic": "x", "score": 3}),
+    ("python spellings",       '{"a": True, "b": False, "c": None}',       {"a": True, "b": False, "c": None}),
+    ("markdown fence",         '```json\n{"a": 1}\n```',                   {"a": 1}),
+    ("prose in front",         'Here is the JSON:\n{"a": 1}',              {"a": 1}),
+    ("line comment",           '{"a": 1, // count\n "b": 2}',              {"a": 1, "b": 2}),
+    ("block comment",          '{"a": 1, /* note */ "b": 2}',              {"a": 1, "b": 2}),
+    ("comma inside a string",  '{"t": "rates, inflation, rupee"}',         {"t": "rates, inflation, rupee"}),
+    ("brace inside a string",  '{"t": "use {braces} freely"}',             {"t": "use {braces} freely"}),
+    ("apostrophe",             '{"t": "India\'s markets"}',                {"t": "India's markets"}),
+    ("escaped quote",          '{"t": "he said \\"buy\\""}',               {"t": 'he said "buy"'}),
+    ("rupee escape",           '{"t": "\\u20b9500 crore"}',                {"t": "\u20b9500 crore"}),
+    ("cut mid-string",         '{"a": 1, "b": "half a sen',                {"a": 1}),
+    ("cut after colon",        '{"a": 1, "b":',                            {"a": 1}),
+    ("cut after comma",        '{"a": 1,',                                 {"a": 1}),
+    ("cut mid-key",            '{"a": 1, "bbb',                            {"a": 1}),
+    ("cut deep in nesting",    '{"x": {"y": [1, 2,',                       {"x": {"y": [1, 2]}}),
+    ("wrong closing bracket",  '{"a": [1, 2}',                             {"a": [1, 2]}),
+    ("cut between records",    '{"r": [{"a": 1}, {"b": 2},',               {"r": [{"a": 1}, {"b": 2}]}),
+])
+def test_near_json_from_a_model_is_repaired(name, raw, want):
+    """Every one of these came back from a model at some point and crashed a research run with
+    a syntax error. Repair is deterministic, so none of them needs a second paid call."""
+    assert salvage(raw).data == want, name
+
+
+def test_nan_never_reaches_the_caller():
+    """json.loads accepts NaN and Infinity. JSON has no such literals, and a float('nan') that
+    gets this far cannot be written back out, so it fails somewhere less obvious instead."""
+    assert salvage('{"v": NaN, "w": Infinity}').data == {"v": None, "w": None}
+
+
+def test_a_record_cut_in_half_is_dropped_rather_than_handed_on_short():
+    """The real failure: a pretty-printed answer stopped at the token ceiling. The records that
+    arrived whole are kept; the one the cut landed in is dropped, because a record silently
+    missing a field looks complete to everything downstream."""
+    text = '{\n  "trends": [\n' + "".join(
+        '    {\n      "topic": "Topic %d",\n      "velocity": %d,\n      "why": "angle %d"\n    },\n' % (i, i * 11, i)
+        for i in range(1, 9)) + '    {\n      "topic": "Topic 9",\n      "velocity": 99,\n'
+    rows = salvage(text).data["trends"]
+    assert len(rows) == 8
+    assert all(set(r) == {"topic", "velocity", "why"} for r in rows)
+
+
+def test_text_that_is_not_json_at_all_is_still_an_error():
+    """Repair must not invent a result for an answer that never contained one."""
+    for text in ("not json, just a sentence.", "", "   "):
+        with pytest.raises(JSONUnsalvageable):
+            salvage(text)
+
+
+def test_a_truncated_answer_is_asked_for_again_with_more_room():
+    """A model that ran out of room will run out again on an identical retry. The budget has to
+    grow, and the answer that did arrive is kept in case the retry fails too."""
+    import inspect
+    from shoonya_agent import llm
+    src = inspect.getsource(llm.LLM._try_gemini)
+    assert "GeminiTruncated" in src, "truncation must be told apart from a parse failure"
+    assert "budget * 2" in src, "a retry at the same ceiling will be cut at the same place"
+    assert "exc.partial" in src, "the records that arrived must survive a failed retry"
+
+
+def test_the_client_reports_the_ceiling_rather_than_a_quoting_error():
+    """A cut-off answer surfaces as 'Expecting property name enclosed in double quotes', which
+    sends you looking for a quoting bug that is not there. Name the real cause."""
+    import inspect
+    from shoonya_agent.integrations import gemini
+    src = inspect.getsource(gemini.GeminiClient.generate_json)
+    assert "MAX_TOKENS" in src, "finishReason must be checked when the text is non-empty too"
