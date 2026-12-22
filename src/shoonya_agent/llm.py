@@ -17,12 +17,15 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from typing import Any, Callable
 
+from . import jsonsalvage
 from .settings import Settings, get_settings
 
 log = logging.getLogger(__name__)
+
+# Gemini flash models stop at 8192 output tokens; asking for more is refused, not granted.
+_GEMINI_OUTPUT_CEILING = 8192
 
 
 class LLMError(RuntimeError):
@@ -39,19 +42,12 @@ def num(value: Any, default: float, lo: float = 0.0, hi: float = 1.0) -> float:
 
 
 def parse_json(text: str) -> Any:
-    text = text.strip()
-    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
-    if fence:
-        text = fence.group(1).strip()
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        starts = [i for i in (text.find("{"), text.find("[")) if i >= 0]
-        if not starts:
-            raise
-        start = min(starts)
-        end = max(text.rfind("}"), text.rfind("]"))
-        return json.loads(text[start : end + 1])
+    """Read a model's JSON, repairing the usual defects rather than failing on them.
+
+    Every provider produces the same small set of faults - a fence, a trailing comma, a curly
+    quote, an answer cut off at the token ceiling - so both providers are read the same way.
+    """
+    return jsonsalvage.loads(text, where="model output").data
 
 
 # Gemini schemas are declared per agent so the API refuses to return the wrong shape.
@@ -98,20 +94,45 @@ class LLM:
                     max_tokens: int, temperature: float, model: str | None) -> Any | None:
         if not self._gemini:
             return None
-        from .integrations.gemini import GeminiError
+        from .integrations.gemini import GeminiTruncated
 
-        for attempt in range(2):
-            try:
-                data = self._gemini.generate_json(system=system, prompt=prompt, schema=schema,
-                                                  max_tokens=max_tokens, temperature=temperature, model=model)
-            except (GeminiError, json.JSONDecodeError, Exception) as exc:  # noqa: BLE001
-                log.warning("agent %s: gemini attempt %s failed: %s", agent, attempt + 1, str(exc)[:200])
-                continue
+        def meter() -> None:
             used = self._gemini.tokens_used - self.by_provider["gemini"]
             self.by_provider["gemini"] = self._gemini.tokens_used
             self.tokens_used += max(used, 0)
+
+        ask, budget, best = prompt, max_tokens, None
+        for attempt in range(3):
+            try:
+                data = self._gemini.generate_json(system=system, prompt=ask, schema=schema,
+                                                  max_tokens=budget, temperature=temperature, model=model)
+            except GeminiTruncated as exc:
+                meter()
+                if exc.partial is not None and best is None:
+                    best = exc.partial
+                if budget >= _GEMINI_OUTPUT_CEILING:
+                    log.warning("agent %s: %s, and the ceiling is already as high as it goes", agent, exc)
+                    break
+                budget = min(budget * 2, _GEMINI_OUTPUT_CEILING)
+                log.warning("agent %s: %s; asking again with room for %s tokens", agent, exc, budget)
+                ask = f"{prompt}\n\nKeep the answer complete and compact: no commentary, no repeated fields."
+                continue
+            except Exception as exc:                            # noqa: BLE001 - provider boundary
+                # One call can fail as a network error, an API error or a parse error. The
+                # caller has a fallback provider either way, so the kind matters only in the log.
+                meter()
+                log.warning("agent %s: gemini attempt %s failed: %s", agent, attempt + 1, str(exc)[:200])
+                ask = f"{prompt}\n\nReturn JSON only. No markdown fence, no trailing commas, double quotes throughout."
+                continue
+            meter()
             self.calls["gemini"] += 1
             return data
+
+        if best is not None:
+            # A short answer beats falling through to Claude, whose credit is the scarce one.
+            log.warning("agent %s: using the %s recovered from the truncated answer", agent, type(best).__name__)
+            self.calls["gemini"] += 1
+            return best
         return None
 
     def _try_anthropic(self, agent: str, system: str, prompt: str, max_tokens: int,
