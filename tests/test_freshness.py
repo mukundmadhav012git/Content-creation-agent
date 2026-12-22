@@ -771,3 +771,18 @@ def test_the_client_reports_the_ceiling_rather_than_a_quoting_error():
     from shoonya_agent.integrations import gemini
     src = inspect.getsource(gemini.GeminiClient.generate_json)
     assert "MAX_TOKENS" in src, "finishReason must be checked when the text is non-empty too"
+
+
+def test_the_trend_analyst_asks_for_room_that_matches_the_cluster_count():
+    """It labels every cluster in one answer. A fixed ceiling that fits ten clusters guarantees a
+    truncated answer and a wasted paid call on a thirty-cluster run, which is what happened on
+    21 Dec: 22 of the records arrived and the rest were cut off mid-record."""
+    import inspect
+    from shoonya_agent.agents import research
+    src = inspect.getsource(research.analyze_trends)
+    assert "max_tokens=room" in src, "the call must set its own ceiling, not inherit the global one"
+    assert "len(clusters)" in src, "the ceiling must follow the number of records asked for"
+    for n, floor in ((22, 4000), (30, 5500)):
+        room = min(600 + 190 * n, research._TREND_CEILING)
+        assert room >= floor, f"{n} clusters needs more than {room} tokens"
+    assert min(600 + 190 * 100, research._TREND_CEILING) <= 8192, "gemini refuses more than 8192"
