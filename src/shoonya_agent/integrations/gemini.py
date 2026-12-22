@@ -10,18 +10,43 @@ Called through httpx rather than the google SDK: one less dependency to install 
 
 from __future__ import annotations
 
-import json
 import logging
 
 import httpx
+
+from .. import jsonsalvage
 
 log = logging.getLogger(__name__)
 
 BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
+def _size(data) -> str:
+    if isinstance(data, list):
+        return f"{len(data)} items"
+    if isinstance(data, dict):
+        lists = [(k, v) for k, v in data.items() if isinstance(v, list)]
+        if lists:
+            return ", ".join(f"{len(v)} {k}" for k, v in lists)
+        return f"{len(data)} fields"
+    return "a value"
+
+
 class GeminiError(RuntimeError):
     """Carries the API's reason but never the key, which travels in the request URL."""
+
+
+class GeminiTruncated(GeminiError):
+    """The model hit its output ceiling, so the answer stops mid-structure.
+
+    This arrives as a JSON syntax error at the last character the model managed to write, which
+    reads like a quoting fault and is not one. Whatever parsed is kept in `partial` so a caller
+    that cannot afford another call still has the records that did arrive.
+    """
+
+    def __init__(self, message: str, partial=None):
+        super().__init__(message)
+        self.partial = partial
 
 
 class GeminiClient:
@@ -61,9 +86,29 @@ class GeminiClient:
         cand = candidates[0]
         parts = (cand.get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts).strip()
+        finish = cand.get("finishReason")
         if not text:
-            raise GeminiError(f"gemini returned empty text (finish={cand.get('finishReason')})")
-        return json.loads(text)
+            raise GeminiError(f"gemini returned empty text (finish={finish})")
+
+        try:
+            salvaged = jsonsalvage.loads(text, where=f"gemini {model or self.model} output")
+        except jsonsalvage.JSONUnsalvageable as exc:
+            if finish == "MAX_TOKENS":
+                raise GeminiTruncated(
+                    f"gemini stopped at the {max_tokens}-token ceiling with nothing recoverable"
+                ) from exc
+            raise GeminiError(str(exc)) from exc
+
+        if finish == "MAX_TOKENS":
+            # Report it even though the salvage worked: the answer is short by however much the
+            # model still had to say, and the caller can decide whether to pay for a bigger one.
+            raise GeminiTruncated(
+                f"gemini stopped at the {max_tokens}-token ceiling; "
+                f"{_size(salvaged.data)} recovered from the part that arrived",
+                partial=salvaged.data)
+        if salvaged.repaired:
+            log.info("gemini output needed repair (%s)", salvaged.note)
+        return salvaged.data
 
     def ping(self) -> bool:
         try:
