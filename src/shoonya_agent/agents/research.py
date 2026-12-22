@@ -437,8 +437,14 @@ def rank_topics(s: Session, llm: LLM, brand: Brand, calendar: fr.MarketCalendar 
             f"({t.lifecycle_reason}) | {compliance.sanitize(t.description, 200)} | "
             f"questions: {[compliance.sanitize(q, 100) for q in (t.questions or [])][:3]}"
             for t in trends))
+    # One proposal per trend in a single answer, and a proposal carries prose - an angle, an
+    # audience, a why_now sentence - so it runs about twice a trend label. On 22 Dec the fixed
+    # ceiling cut this one before even the first record was complete, and the run produced a
+    # single topic while reporting success.
+    room = min(700 + 330 * max(len(trends), 1), _TREND_CEILING)
     proposals = {p.get("trend_id"): p for p in llm.json(agent="topic_ranker", system=brand.system_context(),
-                                                        prompt=prompt, mock=mock, schema=TOPIC_SCHEMA)
+                                                        prompt=prompt, mock=mock, schema=TOPIC_SCHEMA,
+                                                        max_tokens=room)
                  if isinstance(p, dict)}
     created = 0
     off_pitch = 0
