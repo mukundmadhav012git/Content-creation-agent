@@ -809,3 +809,52 @@ def test_no_retry_is_announced_that_will_not_happen():
     from shoonya_agent import llm
     src = inspect.getsource(llm.LLM._try_gemini)
     assert "attempt == _ATTEMPTS - 1" in src, "the last attempt must not promise another one"
+
+
+# --------------------------------------------------------------- living inside 512 MB
+def test_the_anthropic_client_is_not_built_until_something_needs_it():
+    """Measured at 49 MB resident - a tenth of the free instance's 512 MB - for a client that
+    most research cycles never call, because Gemini does the mechanical work. On 24 Dec an
+    instance was killed for going over that limit, so the floor matters."""
+    from shoonya_agent import llm as llm_mod
+    from shoonya_agent.settings import Settings
+
+    s = Settings(env="local", force_mock=False, gemini_api_key="g-test", anthropic_api_key="a-test")
+    brain = llm_mod.LLM(settings=s)
+
+    assert brain._client is None, "the Anthropic client must not be built at construction"
+    assert brain.live is True
+    assert "anthropic" in brain.providers, "it is configured, so it must still be offered"
+    assert sorted(brain.providers) == ["anthropic", "gemini"]
+
+    s2 = Settings(env="local", force_mock=False, gemini_api_key="g-test", anthropic_api_key=None)
+    assert llm_mod.LLM(settings=s2).providers == ["gemini"]
+    assert llm_mod.LLM(settings=s2)._anthropic_client() is None, "nothing to build without a key"
+
+
+def test_the_access_key_never_reaches_the_log():
+    """The dashboard is shared as a link, so the key rides in the query string and uvicorn writes
+    every request line out. In December the real key appeared in Render's logs dozens of times,
+    readable by anyone who could open that dashboard. The key below is invented for this test."""
+    import io
+    import logging as pylogging
+    from shoonya_agent.api import hide_access_key_in_logs
+
+    secret = "fake-key-for-this-test-only-0000%3D"
+    buf = io.StringIO()
+    logger = pylogging.getLogger("uvicorn.access")
+    kept, logger.handlers = logger.handlers, [pylogging.StreamHandler(buf)]
+    logger.setLevel(pylogging.INFO)
+    propagated, logger.propagate = logger.propagate, False
+    try:
+        hide_access_key_in_logs()
+        # exactly how uvicorn emits an access line: a format string and an args tuple
+        logger.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:0", "GET", f"/access?key={secret}", "1.1", 200)
+        logger.info('%s - "%s %s HTTP/%s" %d', "10.0.0.1:0", "GET", "/today", "1.1", 200)
+        written = buf.getvalue()
+    finally:
+        logger.handlers, logger.propagate = kept, propagated
+
+    assert secret not in written, "the access key reached the log"
+    assert "key=REDACTED" in written
+    assert '"GET /today HTTP/1.1" 200' in written, "ordinary request lines must be untouched"
