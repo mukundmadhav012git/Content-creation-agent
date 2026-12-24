@@ -71,15 +71,28 @@ class LLM:
             from .integrations.gemini import GeminiClient
 
             self._gemini = GeminiClient(s.gemini_api_key, model=s.gemini_model)
-        if s.live(s.anthropic_api_key):
+
+        # The Anthropic SDK costs 49 MB resident, measured, and Gemini does the mechanical work:
+        # Claude is reached only for writing and as a fallback. On a 512 MB instance that is a
+        # tenth of the budget held for something most research cycles never call, so the client
+        # is built the first time it is actually wanted. Availability is a question about the
+        # configuration, which is known now, not about whether the object exists yet.
+        self._anthropic_configured = s.live(s.anthropic_api_key)
+        self.live = bool(self._gemini or self._anthropic_configured)
+
+    def _anthropic_client(self):
+        """Build the Anthropic client on first use, and keep it after that."""
+        if self._client is None and self._anthropic_configured:
             import anthropic
 
-            self._client = anthropic.Anthropic(api_key=s.anthropic_api_key)
-        self.live = bool(self._gemini or self._client)
+            self._client = anthropic.Anthropic(api_key=self.settings.anthropic_api_key)
+            log.info("anthropic client built on first use")
+        return self._client
 
     @property
     def providers(self) -> list[str]:
-        return [n for n, c in (("gemini", self._gemini), ("anthropic", self._client)) if c]
+        return [n for n, on in (("gemini", bool(self._gemini)),
+                                ("anthropic", self._anthropic_configured)) if on]
 
     _temperature_ok = True          # cleared once if the installed SDK build rejects it
 
@@ -139,7 +152,7 @@ class LLM:
 
     def _try_anthropic(self, agent: str, system: str, prompt: str, max_tokens: int,
                        temperature: float) -> Any | None:
-        if not self._client:
+        if self._anthropic_client() is None:
             return None
         kwargs = {"model": self.settings.llm_model, "max_tokens": max_tokens, "system": system,
                   "tools": [self._TOOL], "tool_choice": {"type": "tool", "name": "respond"},

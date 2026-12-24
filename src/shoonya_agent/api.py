@@ -6,6 +6,7 @@ import hmac
 
 import json
 import logging
+import re
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -26,6 +27,38 @@ from .pipeline import Pipeline
 
 log = logging.getLogger(__name__)
 
+# The dashboard is shared as a link, so the access key travels in the query string and uvicorn
+# writes every request line to the log, where Render keeps it and anyone who can open the Render
+# dashboard can read it. On 24 Dec the key appeared in the logs dozens of times. The link has to
+# keep working for the people it was shared with, so the key is removed from what gets written
+# rather than from the URL.
+_KEY_IN_QUERY = re.compile(r"((?:[?&])key=)[^&\s\"']+", re.I)
+
+
+class _RedactAccessKey(logging.Filter):
+    """Replace the value of any key= query parameter before a record reaches a handler."""
+
+    def filter(self, record: logging.LogRecord) -> bool:      # noqa: A003 - logging's own name
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                _KEY_IN_QUERY.sub(r"\1REDACTED", a) if isinstance(a, str) else a
+                for a in record.args)
+        if isinstance(record.msg, str) and "key=" in record.msg:
+            record.msg = _KEY_IN_QUERY.sub(r"\1REDACTED", record.msg)
+        return True
+
+
+def hide_access_key_in_logs() -> None:
+    """Attach the filter wherever a request line can be written. Safe to call more than once."""
+    for name in ("uvicorn.access", "uvicorn.error", "uvicorn", "httpx", ""):
+        logger = logging.getLogger(name)
+        if not any(isinstance(f, _RedactAccessKey) for f in logger.filters):
+            logger.addFilter(_RedactAccessKey())
+        for handler in logger.handlers:
+            if not any(isinstance(f, _RedactAccessKey) for f in handler.filters):
+                handler.addFilter(_RedactAccessKey())
+
+
 
 class Decision(BaseModel):
     decision: Literal["approve", "reject"]
@@ -42,6 +75,7 @@ DASHBOARD = Path(__file__).with_name("dashboard.html")
 
 
 def create_app(pipeline: Pipeline | None = None) -> FastAPI:
+    hide_access_key_in_logs()
     state: dict = {"pipeline": pipeline}
     build_lock = threading.Lock()
 
